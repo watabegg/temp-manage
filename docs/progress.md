@@ -76,3 +76,12 @@
 - IME: 作業中だけ Gboard に切替、Simeji に復元済み。
 - 独立3レーンレビューを Codex gpt-6.1-sol high で実行中（.orch/review-{A,B,C}.md → docs/reviews/lane-*.md）。
 - 次: レビュー＋QA 指摘の修正 → 再レビュー確認 → 再デプロイ・再導入 → traceability 作成。OpenAI キー（B3）は未。
+
+## ユーザー指摘の追加（2026-12-15 06:10）
+- 設定アイコンが不自然 → 標準的な設定アイコンへ。
+- 自宅設定の緯度経度入力は不可 → 地図でピンを置く方式（Google Maps は課金が必要なので不可。キー不要の OSM 系を gap-check で選定）。
+- アプリアイコンと名前が良くない → Gemini 4 Carbon High に名前6案・アイコン3案を作らせ（docs/brand/）、ユーザーが選ぶ。
+- 設計書/UI モックとの差分を網羅確認（Codex gap レーン → docs/gap-check.md, docs/traceability.md）。
+- 修正はリスト化の後 gpt-6.3-astra medium に実施させる（ユーザー提案）。
+- OpenAI キー: PC Chrome 拡張が未接続のため、Codex のブラウザ操作で作成中（.orch/openai-key.md）。値は ~/.config/room-climate/openai-key に直接保存、非表示。
+- レビュー Lane C 完了: high 2 / medium 5（docs/reviews/lane-C.md）。
