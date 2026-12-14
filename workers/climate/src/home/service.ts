@@ -896,7 +896,7 @@ export class HomeService {
           expiresAt: at,
         };
         this.repo.storage.sql.exec(
-          "INSERT INTO notifications VALUES(?,?,?,'expired',0,?,?,0,?,?,NULL)",
+          "INSERT INTO notifications(id,episode_id,kind,status,attempts,next_attempt_at,expires_at,generation,at,data_json,delivery_epoch) VALUES(?,?,?,'expired',0,?,?,0,?,?,NULL)",
           notificationId,
           "sensor_failure:" + slot,
           "dependency_failure",
@@ -1374,7 +1374,7 @@ export class HomeService {
       expiresAt: iso(expiresAt),
     };
     this.repo.storage.sql.exec(
-      "INSERT OR IGNORE INTO notifications VALUES(?,?,?,'pending',0,?,?,0,?,?,NULL)",
+      "INSERT OR IGNORE INTO notifications(id,episode_id,kind,status,attempts,next_attempt_at,expires_at,generation,at,data_json,delivery_epoch) VALUES(?,?,?,'pending',0,?,?,0,?,?,NULL)",
       n.notificationId,
       episode,
       kind,

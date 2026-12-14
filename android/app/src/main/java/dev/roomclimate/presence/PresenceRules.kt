@@ -38,6 +38,33 @@ fun presenceBatch(epoch: String, latest: PresenceRow?, pending: List<PresenceRow
         pending.filter { it.eventId != snapshot?.eventId }.take(100).map { it.observation(clock) })
 }
 
-// Compare observation times, never callback order or wall time. A tie cannot renew HOME.
-fun newerHome(last:PresenceRow?,boot:Int,fixMs:Long) =
-    last==null || last.bootId!=boot || fixMs>last.elapsedMs-last.initialAgeMs
+// Legacy AWAY rows may have lost a later EXIT during pruning. Use commit time
+// as a conservative bound until a new observation arrives in this boot.
+private fun PresenceRow.revocationMs(): Long? = latestRevocationMs ?: when (presence) {
+    "home" -> null
+    "away" -> elapsedMs
+    else -> elapsedMs - initialAgeMs
+}
+
+fun newerHome(last: PresenceRow?, boot: Int, fixMs: Long) =
+    last == null || last.bootId != boot ||
+        fixMs > maxOf(last.elapsedMs - last.initialAgeMs, last.revocationMs() ?: -1L)
+
+data class ObservationTiming(val ageMs: Long, val latestRevocationMs: Long?)
+
+fun observationTiming(last: PresenceRow?, boot: Int, now: Long, fixMs: Long?,
+                      nextState: LocalPresence, advanceOnly: Boolean = false): ObservationTiming? {
+    val observed = fixMs ?: now
+    val previous = last?.takeIf { it.bootId == boot }?.revocationMs()
+    if (nextState.state == CommonPresence.home) {
+        if (!newerHome(last, boot, observed)) return null
+        return ObservationTiming(now - observed, previous)
+    }
+    // A timer changes the state without observing another departure.
+    if (advanceOnly) {
+        val start = requireNotNull(nextState.leavingSinceMs)
+        return ObservationTiming(now - start, previous ?: start)
+    }
+    if (fixMs != null && previous != null && fixMs <= previous) return null
+    return ObservationTiming(now - observed, maxOf(previous ?: observed, observed))
+}

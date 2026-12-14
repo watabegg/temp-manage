@@ -58,7 +58,7 @@ export function restoreArchive(
           if (["pending", "sending", "failed"].includes(n.status))
             n.status = "expired";
           repo.storage.sql.exec(
-            "INSERT OR IGNORE INTO notifications VALUES(?,?,?,?,0,0,?,0,?,?,NULL)",
+            "INSERT OR IGNORE INTO notifications(id,episode_id,kind,status,attempts,next_attempt_at,expires_at,generation,at,data_json,delivery_epoch) VALUES(?,?,?,?,0,0,?,0,?,?,NULL)",
             n.notificationId,
             n.awayEpisodeId ?? n.notificationId,
             n.kind,
@@ -103,7 +103,7 @@ export function restoreArchive(
     }
     for (const model of page.predictionModels)
       repo.storage.sql.exec(
-        "INSERT OR IGNORE INTO prediction_models VALUES(?,?,?)",
+        "INSERT OR IGNORE INTO prediction_models(id,at,data_json) VALUES(?,?,?)",
         model.modelId,
         model.trainedAt,
         JSON.stringify(model),

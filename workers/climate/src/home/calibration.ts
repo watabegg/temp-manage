@@ -46,7 +46,7 @@ export function updateCalibration(repo: Repository, now: number) {
   }
   const { model, metrics } = result;
   repo.storage.sql.exec(
-    "INSERT OR REPLACE INTO prediction_models VALUES(?,?,?)",
+    "INSERT OR REPLACE INTO prediction_models(id,at,data_json) VALUES(?,?,?)",
     model.modelId,
     model.trainedAt,
     JSON.stringify(model),

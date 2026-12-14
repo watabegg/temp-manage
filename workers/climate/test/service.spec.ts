@@ -331,6 +331,28 @@ describe("persistent executor and scheduler faults", () => {
     }));
 });
 describe("presence, sleep and notifications", () => {
+  it("offline HOME between two exits cannot restore permission after AWAY", () =>
+    harness((s, p, c, repo) => {
+      c.now += 700_000;
+      const result = s.sync(
+        {
+          installEpoch: "epoch_test",
+          snapshot: {
+            observation: observation("home", 5, c.now, 20_000),
+            permissionsHealthy: true,
+            pendingHistoryCount: 4,
+          },
+          history: [
+            observation("leaving", 2, c.now, 600_000),
+            observation("leaving", 3, c.now, 10_000),
+            observation("away", 4, c.now, 600_000),
+          ],
+        },
+        "sync",
+      );
+      expect(result.automationPermission.allowed).toBe(false);
+      expect(repo.runtime().presence.state.observedState).not.toBe("home");
+    }));
   it("T13 latest snapshot applies once, old histories cannot replay HOME", () =>
     harness((s, p, c, repo) => {
       sync(s, "away", 3, c.now);
@@ -832,7 +854,7 @@ it.each(["valid", "overlap", "poor", "intervention", "two nights"])(
           evaluatedAt: due,
         };
         repo.storage.sql.exec(
-          "INSERT INTO forecasts VALUES(?,?,?,?,?,?,?,?)",
+          "INSERT INTO forecasts(id,at,due_at,data_json,input_snapshot,baseline_c,actual_c,evaluated_at) VALUES(?,?,?,?,?,?,?,?)",
           f.id,
           at,
           due,

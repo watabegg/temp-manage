@@ -68,7 +68,7 @@ export function permission(
 export function revoke(p: PresenceRuntime, now: number): void {
   p.normalUntil = 0;
   p.sleepLease = null;
-  p.revokedAt = now;
+  p.revokedAt = Math.max(p.revokedAt, now);
 }
 export function grantSleep(
   p: PresenceRuntime,
@@ -129,6 +129,20 @@ export function applySnapshot(
   }
   const e = input.snapshot.observation;
   if (!e || e.installEpoch !== p.epoch || e.sequence <= p.sequence) return null;
+  // An offline batch can contain a newer EXIT behind a delayed HOME snapshot.
+  // Compare ages at the same receipt time, without replaying historical states.
+  for (const prior of input.history) {
+    if (
+      e.presence === "home" &&
+      prior.installEpoch === p.epoch &&
+      prior.sequence > p.sequence &&
+      prior.sequence < e.sequence &&
+      prior.observationAgeMs <= e.observationAgeMs &&
+      (prior.presence !== "home" || !prior.permissionsHealthy)
+    ) {
+      p.revokedAt = Math.max(p.revokedAt, now - prior.observationAgeMs);
+    }
+  }
   p.sequence = e.sequence;
   const evidence: PresenceEvidence = { ...e, receivedAt: iso(now) };
   p.state.lastEvidence = evidence;

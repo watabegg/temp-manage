@@ -27,7 +27,7 @@ class PresenceController(private val context: Context, private val db: ClimateDb
     suspend fun record(value: LocalPresence,source:String,permissions:Boolean=healthy()) =
         transition(source,permissions=permissions) { _,_,_ -> value }
 
-    private suspend fun transition(source:String, fixMs:Long?=null, permissions:Boolean=healthy(),
+    private suspend fun transition(source:String, fixMs:Long?=null, permissions:Boolean=healthy(), advanceOnly:Boolean=false,
                                    reduce:(LocalPresence,Long,Long)->LocalPresence?) {
         val value=db.withTransaction {
             val last=db.dao().latest()
@@ -35,19 +35,16 @@ class PresenceController(private val context: Context, private val db: ClimateDb
             val boot=clock.bootId()
             val observed=fixMs ?: now
             val nextState=reduce(local(last),now,now-observed) ?: return@withTransaction null
-            if(nextState.state==CommonPresence.home && (!healthy() || !newerHome(last,boot,observed))) return@withTransaction null
-            // A second delayed EXIT must not move the comparison time backwards.
-            if(last!=null && last.bootId==boot && last.presence in listOf("leaving","away") &&
-                fixMs!=null && fixMs<=last.elapsedMs-last.initialAgeMs)return@withTransaction null
-            val evidence=if(nextState.state==CommonPresence.away && fixMs==null) nextState.leavingSinceMs ?: observed else observed
-            val age=(now-evidence).coerceAtLeast(0)
+            if(nextState.state==CommonPresence.home && !healthy()) return@withTransaction null
+            val timing=observationTiming(last,boot,now,fixMs,nextState,advanceOnly) ?: return@withTransaction null
+            val age=timing.ageMs
             val identity=db.dao().identity() ?: Identity(installEpoch=newId(),sequence=0)
             val next=identity.sequence+1
             check(next<=9_007_199_254_740_991L)
             db.dao().identity(identity.copy(sequence=next))
             val wall=clock.wallNow()
             db.dao().insert(PresenceRow(newId(),identity.installEpoch,next,nextState.state.name,source,utc(wall.minusMillis(age)),
-                now,boot,age,permissions,utc(wall),leavingSinceMs=nextState.leavingSinceMs))
+                now,boot,age,permissions,utc(wall),leavingSinceMs=nextState.leavingSinceMs,latestRevocationMs=timing.latestRevocationMs))
             nextState
         } ?: return
         val urgent=value.state!=CommonPresence.home
@@ -115,7 +112,7 @@ class PresenceController(private val context: Context, private val db: ClimateDb
         }
     }
     suspend fun advanceDeparture() {
-        transition("geofence") { previous,now,_ -> PresenceReducer.advance(previous,now).takeUnless{it==previous} }
+        transition("geofence",advanceOnly=true) { previous,now,_ -> PresenceReducer.advance(previous,now).takeUnless{it==previous} }
     }
     suspend fun resetAfterBoot() { record(LocalPresence(),"manual",permissions=healthy());register() }
 }

@@ -30,6 +30,29 @@ class PresenceAndTimeTest {
         assertEquals(CommonPresence.home,PresenceReducer.location(leaving,30f,10f,0,5_100_000)!!.state)
     }
     private fun row(seq: Long,state: String,ack: Boolean=false,elapsed: Long=900_000,boot: Int=7) = PresenceRow("event_$seq","epoch",seq,state,"fresh_location","2026-12-14T15:01:20Z",elapsed,boot,0,true,"2026-12-14T15:01:20Z",ack)
+    @Test fun offlineAwayRejectsHomeBetweenTwoExits() {
+        val clock=FakeClock(100_000)
+        val rows=mutableListOf<PresenceRow>()
+        fun record(state:LocalPresence,fix:Long?,advanceOnly:Boolean=false) {
+            val timing=observationTiming(rows.lastOrNull(),clock.boot,clock.elapsed,fix,state,advanceOnly) ?: return
+            rows += row(rows.size+1L,state.state.name,elapsed=clock.elapsed)
+                .copy(initialAgeMs=timing.ageMs,leavingSinceMs=state.leavingSinceMs,latestRevocationMs=timing.latestRevocationMs)
+        }
+        val leaving=PresenceReducer.leave(clock.elapsed)
+        record(leaving,clock.elapsed)
+        clock.elapsed=690_000
+        record(leaving,clock.elapsed)
+        clock.elapsed=700_000
+        record(PresenceReducer.advance(leaving,clock.elapsed),null,advanceOnly=true)
+        record(PresenceReducer.dwell(),680_000)
+        val batch=presenceBatch("epoch",rows.last(),rows,rows.size,true,clock)
+        assertEquals(CommonPresence.away,batch.snapshot.observation!!.presence)
+        assertEquals(600_000L,batch.snapshot.observation!!.observationAgeMs)
+        assertEquals(listOf(600_000L,10_000L),batch.history.map{it.observationAgeMs})
+        val retained=rows.last().copy(acknowledged=true)
+        assertFalse(newerHome(retained,clock.boot,690_000))
+        assertTrue(newerHome(retained,clock.boot,690_001))
+    }
     @Test fun latestSnapshotPrecedesHistoryAndOnlyRecordedAcksMayDeleteEvents() {
         val clock=FakeClock();val oldHome=row(1,"home");val away=row(2,"away");val newHome=row(3,"home")
         val batch=presenceBatch("epoch",newHome,listOf(oldHome,away,newHome),3,true,clock)

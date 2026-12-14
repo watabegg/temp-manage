@@ -135,7 +135,7 @@ export class Repository {
       ) {
         storage.sql.exec(migration0002);
         storage.sql.exec(
-          "INSERT INTO schema_migrations VALUES(2,?)",
+          "INSERT INTO schema_migrations(version,applied_at) VALUES(2,?)",
           iso(clock.now()),
         );
       }
@@ -144,15 +144,15 @@ export class Repository {
           `CREATE INDEX IF NOT EXISTS ${table}_at ON ${table}(at,id)`,
         );
       storage.sql.exec(
-        "INSERT OR IGNORE INTO schema_migrations VALUES(1,?)",
+        "INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(1,?)",
         iso(clock.now()),
       );
       storage.sql.exec(
-        "INSERT OR IGNORE INTO runtime_state VALUES(1,?)",
+        "INSERT OR IGNORE INTO runtime_state(id,data_json) VALUES(1,?)",
         JSON.stringify(initialRuntime(clock.now())),
       );
       storage.sql.exec(
-        "INSERT OR IGNORE INTO settings VALUES(1,1,?,?)",
+        "INSERT OR IGNORE INTO settings(id,version,data_json,updated_at) VALUES(1,1,?,?)",
         JSON.stringify(DEFAULT_SETTINGS),
         iso(clock.now()),
       );
@@ -223,7 +223,7 @@ export class Repository {
   }
   sensor(slot: number, s: SensorReading): void {
     this.storage.sql.exec(
-      "INSERT OR IGNORE INTO measurements VALUES(?,?,?,?,?,?,?)",
+      "INSERT OR IGNORE INTO measurements(id,minute_slot,at,data_json,temperature_c,rh_pct,quality) VALUES(?,?,?,?,?,?,?)",
       s.id,
       slot,
       iso(Date.parse(s.fetchedAt)),
@@ -265,7 +265,7 @@ export class Repository {
   }
   insertCommand(scope: string, hash: string, c: DTO.CommandRecord): void {
     this.storage.sql.exec(
-      "INSERT INTO commands VALUES(?,?,?,?,?,?,?)",
+      "INSERT INTO commands(id,scope,payload_hash,generation,status,at,data_json) VALUES(?,?,?,?,?,?,?)",
       c.commandId,
       scope,
       hash,
@@ -309,7 +309,7 @@ export class Repository {
     at = iso(this.clock.now()),
   ): void {
     this.storage.sql.exec(
-      "INSERT OR REPLACE INTO saved_requests VALUES(?,?,?,?)",
+      "INSERT OR REPLACE INTO saved_requests(scope,payload_hash,response_json,at) VALUES(?,?,?,?)",
       scope,
       hash,
       JSON.stringify(value),
@@ -326,7 +326,7 @@ export class Repository {
   }
   register(epoch: string, destination: string | null): void {
     this.storage.sql.exec(
-      "INSERT OR REPLACE INTO push_registration VALUES(1,?,?,?)",
+      "INSERT OR REPLACE INTO push_registration(id,epoch,destination_id,updated_at) VALUES(1,?,?,?)",
       epoch,
       destination,
       iso(this.clock.now()),
@@ -343,7 +343,7 @@ export class Repository {
       .toArray()[0];
     if (existing) return existing.id === e.eventId;
     this.storage.sql.exec(
-      "INSERT INTO presence_events VALUES(?,?,?,?,?,?)",
+      "INSERT INTO presence_events(id,epoch,seq,at,data_json,applied) VALUES(?,?,?,?,?,?)",
       e.eventId,
       e.installEpoch,
       e.sequence,
@@ -355,7 +355,7 @@ export class Repository {
   }
   job(id: string, dedup: string, kind: string, payload: unknown): boolean {
     this.storage.sql.exec(
-      "INSERT OR IGNORE INTO jobs VALUES(?,?,?,'claimed',0,0,?,?)",
+      "INSERT OR IGNORE INTO jobs(id,dedup_key,kind,status,generation,lease_until,at,data_json) VALUES(?,?,?,'claimed',0,0,?,?)",
       id,
       dedup,
       kind,
@@ -406,7 +406,7 @@ export class Repository {
     usage: unknown,
   ): void {
     this.storage.sql.exec(
-      "INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?)",
+      "INSERT INTO decisions(id,at,data_json,input_snapshot,provider,model,usage_json,result) VALUES(?,?,?,?,?,?,?,?)",
       d.decisionId,
       d.at,
       JSON.stringify(d),
@@ -468,7 +468,7 @@ export class Repository {
       ] as const) {
         const bucket = Math.floor(now / step) * step - step;
         this.storage.sql.exec(
-          `INSERT OR IGNORE INTO ${table} SELECT ?,count(*),?,min(temperature_c),max(temperature_c),avg(temperature_c),min(rh_pct),max(rh_pct),avg(rh_pct),json_object('timestamp_unknown',sum(quality='timestamp_unknown'),'provider_timestamp',sum(quality='provider_timestamp')) FROM measurements WHERE at>=? AND at<?`,
+          `INSERT OR IGNORE INTO ${table}(bucket,count,expected_count,min_c,max_c,avg_c,min_rh,max_rh,avg_rh,quality_counts) SELECT ?,count(*),?,min(temperature_c),max(temperature_c),avg(temperature_c),min(rh_pct),max(rh_pct),avg(rh_pct),json_object('timestamp_unknown',sum(quality='timestamp_unknown'),'provider_timestamp',sum(quality='provider_timestamp')) FROM measurements WHERE at>=? AND at<?`,
           bucket,
           step / 60000,
           iso(bucket),

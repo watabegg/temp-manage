@@ -39,7 +39,7 @@ data class Identity(@PrimaryKey val singleton: Int = 1, val installEpoch: String
 data class PresenceRow(@PrimaryKey val eventId: String, val installEpoch: String, val sequence: Long,
     val presence: String, val source: String, val observedAt: String, val elapsedMs: Long, val bootId: Int,
     val initialAgeMs: Long, val permissionsHealthy: Boolean, val committedAt: String, val acknowledged: Boolean = false,
-    val leavingSinceMs: Long? = null)
+    val leavingSinceMs: Long? = null, val latestRevocationMs: Long? = null)
 @Entity(tableName = "cache")
 data class CacheRow(@PrimaryKey val key: String, val body: String, val fetchedAt: String)
 /** Outcome reconciliation only. A saved intent is never automatically POSTed on restart. */
@@ -67,7 +67,7 @@ data class FeedbackRow(@PrimaryKey val requestId: String, val rating: String, va
     @Query("SELECT * FROM feedback_outbox ORDER BY observedAt LIMIT 100") suspend fun pendingFeedback(): List<FeedbackRow>
     @Query("DELETE FROM feedback_outbox WHERE requestId=:id") suspend fun ackFeedback(id: String)
 }
-@Database(entities=[Identity::class,PresenceRow::class,CacheRow::class,CommandLookup::class,FeedbackRow::class],version=2,exportSchema=true,autoMigrations=[AutoMigration(from=1,to=2)])
+@Database(entities=[Identity::class,PresenceRow::class,CacheRow::class,CommandLookup::class,FeedbackRow::class],version=3,exportSchema=true,autoMigrations=[AutoMigration(from=1,to=2),AutoMigration(from=2,to=3)])
 abstract class ClimateDb: RoomDatabase() {
     abstract fun dao(): ClimateDao
     companion object {
