@@ -38,3 +38,7 @@
 - 日本語コピーは astra のキーで Gemini (gemini-4-neon-high) に再作成 → docs/ui-astra/copy-ja.md。
 - 実装時の注意: 履歴画面の英字理由コード（within_band 等）は通常画面では日本語ラベルにし、生コードは診断へ（§15.3）。
 - Android レーン完了後、画面を docs/ui-astra に合わせる追加タスクを Codex に出す。
+
+## 署名鍵（2026-12-15）
+- release keystore: ~/.config/room-climate/release.jks（PKCS12, alias roomclimate, chmod 600）。パスワード等は ~/.config/room-climate/signing.env（chmod 600, Git 外）。ビルド時は `set -a; . ~/.config/room-climate/signing.env; set +a` してから assembleRelease。
+- Android UI を astra 版へ合わせる Codex タスク実行中（.orch/android-ui.md）。
