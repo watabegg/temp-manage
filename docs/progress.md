@@ -92,3 +92,8 @@
 - 説明的 UI を全画面で削減、設定画面は標準設定アプリ型のリストに作り直す。
 - 以降は任せる（ユーザー就寝）。修正 → 独立レビュー → 再デプロイ → 実機再導入・QA まで自走する。
 - 修正レーン: gpt-6.3-astra medium（Backend: .orch/fix-backend.md、Android: .orch/fix-android.md）。
+
+## 修正・再配備（2026-12-15 07:20）
+- astra medium で Backend/Android 修正 → 独立再レビュー（R-01 high, R-02 medium）→ 修正 → 検証で解消。さらに実機で見つけた旧名・通知ノイズ・見出し重複を修正。
+- staging/production に配備（v2 migration 適用、monitor・unarmed）。署名 APK を Pixel に上書き導入、実機 QA 第2回（docs/qa/device-qa-2026-12-15-r2.md）。qa/status.json 作成。
+- 残り: BLOCKERS.md の B5（自宅ピンの本人確認・気象位置）、B6（IR・実地・一晩）、B8（本番 AI 判断未実行）、B9（24時間計測）。
