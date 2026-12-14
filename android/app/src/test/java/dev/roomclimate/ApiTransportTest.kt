@@ -1,0 +1,63 @@
+package dev.roomclimate
+
+import dev.roomclimate.data.*
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.jsonObject
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+class ApiTransportTest {
+    @Test fun retriesPreserveKeyAndExactBodyAndDoNotFollowRedirects() = runTest {
+        MockWebServer().use {server->
+            server.start()
+            val api=ClimateApi({server.url("/").toString()},{"fixture-only"},OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false).build())
+            server.enqueue(MockResponse().setResponseCode(409).setBody("""{"code":"command_busy","messageJa":"待機","retryable":true,"requestId":"request"}"""))
+            val request=CommandRequest("epoch","2026-12-15T00:00:00Z",DesiredAcState(DesiredAcStatePower.off,CommonSeason.heat,22.0,DesiredAcStateFan.auto))
+            try {api.command(request,"same-key");fail()}catch(e: ApiException){assertEquals(ErrorCode.command_busy,e.error!!.code)}
+            val received=server.takeRequest()
+            assertEquals("same-key",received.getHeader("Idempotency-Key"))
+            assertEquals(Wire.encodeToString(request),received.body.readUtf8())
+            assertEquals("Bearer fixture-only",received.getHeader("Authorization"))
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location","/secret-target").setBody("{}"))
+            try {api.status();fail()}catch(e: ApiException){assertEquals(302,e.status)}
+            assertEquals("/v1/status",server.takeRequest().path)
+            assertNull(server.takeRequest(100,TimeUnit.MILLISECONDS))
+        }
+    }
+    @Test fun responseLossUsesSameKeyAndPayloadOnlyOnce() = runTest {
+        MockWebServer().use {server->
+            server.start()
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            val fixture=Wire.parseToJsonElement(java.io.File(System.getProperty("contractsDir"),"fixtures/command-accepted.json").readText())
+            val body=fixture.jsonObject.getValue("response").jsonObject.getValue("body").toString()
+            server.enqueue(MockResponse().setBody(body))
+            val api=ClimateApi({server.url("/").toString()},{"fixture-only"})
+            val request=CommandRequest("epoch","2026-12-15T00:00:00Z",DesiredAcState(DesiredAcStatePower.on,CommonSeason.heat,22.0,DesiredAcStateFan.auto))
+            val ack=sendCommandWithRecovery(api,request,"stable-key")
+            assertEquals(CommonCommandResult.api_accepted,ack.result)
+            val first=server.takeRequest();val second=server.takeRequest()
+            assertEquals("stable-key",first.getHeader("Idempotency-Key"));assertEquals(first.getHeader("Idempotency-Key"),second.getHeader("Idempotency-Key"))
+            assertEquals(first.body.readUtf8(),second.body.readUtf8());assertEquals(2,server.requestCount)
+        }
+    }
+    @Test fun resultLookupIsGetAndDoesNotContainOldIntent() = runTest {
+        MockWebServer().use {server->
+            server.start();server.enqueue(MockResponse().setResponseCode(404).setBody("""{"code":"not_found","messageJa":"不明","retryable":false,"requestId":"request"}"""))
+            val api=ClimateApi({server.url("/").toString()},{"fixture-only"})
+            try{api.command("cmd_123");fail()}catch(e: ApiException){assertEquals(404,e.status)}
+            val request=server.takeRequest()
+            assertEquals("GET",request.method);assertEquals("/v1/commands/cmd_123",request.path);assertEquals(0L,request.body.size)
+        }
+    }
+    @Test fun productionUrlRejectsCleartextCredentialsPathAndQueries() {
+        listOf("http://example.com","https://u:p@example.com","https://example.com/v1","https://example.com/?token=x","https://example.com/#fragment").forEach {url->
+            assertThrows(IllegalArgumentException::class.java){validatedBackend(url)}
+        }
+        assertEquals("https://example.com/",validatedBackend("https://example.com"))
+    }
+}

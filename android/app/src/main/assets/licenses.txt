@@ -1,0 +1,21 @@
+AndroidX / Jetpack Compose / Room / WorkManager / DataStore
+Copyright The Android Open Source Project. Apache License 2.0.
+https://www.apache.org/licenses/LICENSE-2.0
+
+Kotlin / kotlinx.coroutines / kotlinx.serialization
+Copyright JetBrains s.r.o. and contributors. Apache License 2.0.
+https://www.apache.org/licenses/LICENSE-2.0
+
+OkHttp / Okio
+Copyright Square, Inc. Apache License 2.0.
+https://www.apache.org/licenses/LICENSE-2.0
+
+Google Play services / Firebase Android SDK
+Google Play services Terms of Service; applicable SDK open-source notices.
+https://developers.google.com/terms
+https://firebase.google.com/terms
+
+Open-Meteo weather data
+Attribution: Open-Meteo.com. Creative Commons Attribution 4.0 International.
+https://open-meteo.com/
+https://creativecommons.org/licenses/by/4.0/
