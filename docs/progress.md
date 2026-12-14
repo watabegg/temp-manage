@@ -51,3 +51,10 @@
 - Cron tick: 確認済み（lastTickAt 更新）。センサー/気象は認証情報・座標未設定で未取得。
 - production デプロイは auto mode で拒否 → BLOCKERS.md B1。
 - UI: ユーザーが astra も不満 → Gemini 4 Carbon High に fable/astra 中間・説明削減版を依頼（docs/ui-carbon/）。Android UI レーンは astra 基準で走行中、carbon 採用なら再調整。
+
+## production / FCM（2026-12-15）
+- production 配備済み（ユーザーの再実行指示後）: https://room-climate-production.watabegg.workers.dev（無認証401, gateway 404, shadow/unarmed）。
+- Firebase: room-climate-dc1a5c を新規作成。google-services.json は android/app/（gitignore）。FCM_PROJECT_ID を cloudflare.config.ts に設定し両環境へ再配備。
+- 秘密ファイルは JSON 形式 ~/.config/room-climate/{env}-{climate,gateway}.secrets.json（cf deploy --secrets-file 用）。
+- 既知の不具合: scripts/secrets.mjs（cf workers secrets bulk-edit --file /dev/stdin）が失敗する → backend 修正タスクで直す。
+- UI 正本は Carbon 案（ユーザー決定）。指摘1〜4の修正と states.md 作成を Gemini 4 Carbon High に依頼中。

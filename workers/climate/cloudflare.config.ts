@@ -24,7 +24,7 @@ export default defineConfig(({ mode }) => {
         OPENAI_API_KEY: bindings.secret(),
         FCM_CLIENT_EMAIL: bindings.secret(),
         FCM_PRIVATE_KEY: bindings.secret(),
-        FCM_PROJECT_ID: bindings.text<string>("UNCONFIGURED"),
+        FCM_PROJECT_ID: bindings.text<string>("room-climate-dc1a5c"),
         OPENAI_MODEL: bindings.text<string>("gpt-6.1-sol"),
         WORKERS_AI_MODEL: bindings.text<string>(
           "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
