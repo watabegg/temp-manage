@@ -21,7 +21,8 @@ fun homePresentation(state: ClimateState, configured: Boolean, healthy: Boolean,
     val uncertain = state.uncertainMutation || state.command?.result == CommonCommandResult.outcome_unknown || state.unresolvedCommands > 0
     fun show(title: Int, note: Int? = null, expires: String? = null) = HomePresentation(title,note,expires,stale,cached,uncertain)
     return when {
-        !healthy || !configured -> show(R.string.home_auto_permission_missing)
+        !configured -> show(R.string.home_missing)
+        !healthy -> show(R.string.home_auto_permission_missing)
         status == null -> show(R.string.home_auto_unknown_presence)
         status.control.paused -> show(R.string.home_auto_paused)
         status.presence.observedState in listOf(CommonPresence.leaving,CommonPresence.away) -> show(R.string.home_auto_away)
@@ -58,3 +59,27 @@ fun historyEvents(events: List<EventsItem>,filter: Int) = events.filter { when(f
     3 -> it is EventsItem.Notification
     else -> true
 } }.sortedByDescending { Instant.parse(eventTime(it)) }
+
+fun Weather.fresh(now:Instant) = listOf(sourceTime,fetchedAt).all {
+    Instant.parse(it)>now.minusSeconds(3600)
+}
+fun ClimateState.activeEpisode(id:String?) = status?.presence?.awayEpisode?.takeIf {
+    connected && it.id==id && status.presence.observedState in listOf(CommonPresence.away,CommonPresence.leaving)
+}
+fun EventsItem.decision(events:List<EventsItem>):EventsDecision? = when(this) {
+    is EventsItem.Decision -> data
+    is EventsItem.Command -> events.filterIsInstance<EventsItem.Decision>().firstOrNull{it.data.decisionId==data.decisionId}?.data
+    else -> null
+}
+fun EventsDecision.gateReason()=when(gate) {
+    EventsDecisionGate.paused->R.string.history_reason_paused
+    EventsDecisionGate.permission->R.string.history_reason_presence_unknown
+    EventsDecisionGate.cooldown->R.string.history_reason_cooldown
+    EventsDecisionGate.cancelled->R.string.decision_cancelled
+    EventsDecisionGate.busy->R.string.decision_busy
+    EventsDecisionGate.disarmed,EventsDecisionGate.shadow,EventsDecisionGate.monitor->R.string.history_reason_mode_inactive
+    else->null
+}
+
+fun measurementLabel(measured:String?)=if(measured==null)R.string.measurement_unknown else R.string.measurement_at
+fun notificationScreen(episode:String?)=if(episode.isNullOrBlank())Screen.Diagnostics else Screen.Away

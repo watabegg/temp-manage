@@ -11,16 +11,17 @@ import java.io.File
 // Every item, including coordinates, epoch, FID and outbox, lives in noBackupFilesDir.
 data class LocalConfig(val baseUrl: String = "", val latitude: Double? = null, val longitude: Double? = null,
                        val innerM: Float = 150f, val outerM: Float = 300f, val setupComplete: Boolean = false,
-                       val fid: String? = null, val pushRegistered: Boolean = false) {
+                       val fid: String? = null, val pushRegistered: Boolean = false, val registrationGeneration:Long=0) {
     val homeConfigured get() = latitude != null && longitude != null
 }
 class ConfigStore(context: Context) {
     private val store = PreferenceDataStoreFactory.create { File(context.noBackupFilesDir,"climate.preferences_pb") }
     private val url = stringPreferencesKey("url"); private val lat = doublePreferencesKey("lat"); private val lon = doublePreferencesKey("lon")
     private val inner = floatPreferencesKey("inner"); private val outer = floatPreferencesKey("outer")
+    private val generation=longPreferencesKey("registration_generation")
     private val setup = booleanPreferencesKey("setup"); private val fid = stringPreferencesKey("fid"); private val registered = booleanPreferencesKey("push_registered")
     val flow: Flow<LocalConfig> = store.data.catch { emit(emptyPreferences()) }.map { p ->
-        LocalConfig(p[url] ?: "", p[lat], p[lon], p[inner] ?: 150f, p[outer] ?: 300f, p[setup] ?: false, p[fid], p[registered] ?: false)
+        LocalConfig(p[url] ?: "", p[lat], p[lon], p[inner] ?: 150f, p[outer] ?: 300f, p[setup] ?: false, p[fid], p[registered] ?: false,p[generation] ?: 0)
     }
     suspend fun current() = flow.first()
     suspend fun connection(value: String) { store.edit { it[url] = value; it[registered] = false } }
@@ -30,7 +31,7 @@ class ConfigStore(context: Context) {
         store.edit { it[lat]=latitude; it[lon]=longitude; it[inner]=innerM; it[outer]=outerM }
     }
     suspend fun completed(value: Boolean) { store.edit { it[setup]=value } }
-    suspend fun destination(value: String?, isRegistered: Boolean) { store.edit { if(value==null) it.remove(fid) else it[fid]=value; it[registered]=isRegistered } }
+    suspend fun destination(value: String?, isRegistered: Boolean) { store.edit { if(value==null) it.remove(fid) else it[fid]=value; it[registered]=isRegistered; it[generation]=(it[generation] ?: 0)+1 } }
 }
 @Entity(tableName = "identity")
 data class Identity(@PrimaryKey val singleton: Int = 1, val installEpoch: String, val sequence: Long)
@@ -57,6 +58,8 @@ data class FeedbackRow(@PrimaryKey val requestId: String, val rating: String, va
     @Query("UPDATE presence_events SET acknowledged=1 WHERE eventId IN (:ids)") suspend fun ack(ids: List<String>)
     @Query("DELETE FROM presence_events WHERE acknowledged=1 AND sequence < (SELECT MAX(sequence) FROM presence_events)") suspend fun prune()
     @Query("SELECT * FROM cache WHERE `key`=:key") suspend fun cache(key: String): CacheRow?
+    @Query("SELECT * FROM cache WHERE `key` LIKE 'receipt:%' LIMIT 50") suspend fun receipts(): List<CacheRow>
+    @Query("DELETE FROM cache WHERE `key`=:key") suspend fun remove(key:String)
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun cache(value: CacheRow)
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun command(value: CommandLookup)
     @Query("SELECT * FROM command_lookups WHERE unresolved=1") suspend fun unresolved(): List<CommandLookup>

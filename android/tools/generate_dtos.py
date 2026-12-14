@@ -40,7 +40,7 @@ def checks(v,expr,f):
   suffix='L' if t=='integer' else ''
   if 'minimum' in v:require(expr+' >= '+str(v['minimum'])+suffix)
   if 'maximum' in v:require(expr+' <= '+str(v['maximum'])+suffix)
-  if 'multipleOf' in v:require(expr+' / '+str(v['multipleOf'])+' == kotlin.math.floor('+expr+' / '+str(v['multipleOf'])+')')
+  if "multipleOf" in v:require("java.math.BigDecimal.valueOf("+expr+").remainder(java.math.BigDecimal.valueOf("+str(v["multipleOf"])+")).signum() == 0")
   if 'enum' in v:require(expr+' in setOf('+', '.join(str(x)+suffix for x in v['enum'])+')')
  if t=='string' and 'enum' not in v:
   if 'minLength' in v:require(expr+'.length >= '+str(v['minLength']))

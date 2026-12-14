@@ -26,7 +26,7 @@ class MainActivity: ComponentActivity() {
     override fun onNewIntent(intent: Intent) {super.onNewIntent(intent);setIntent(intent);handleNotification(intent)}
     private fun handleNotification(intent: Intent) {
         if(intent.hasExtra("notificationId") || intent.hasExtra("awayEpisodeId")) {
-            model.notification(intent.getStringExtra("awayEpisodeId"))
+            model.notification(intent.getStringExtra("awayEpisodeId")?.takeIf { it.isNotBlank() })
             intent.removeExtra("notificationId");intent.removeExtra("awayEpisodeId")
         }
     }

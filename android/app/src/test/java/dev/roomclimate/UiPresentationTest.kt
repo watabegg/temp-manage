@@ -9,6 +9,9 @@ import java.io.File
 import java.time.Instant
 
 class UiPresentationTest {
+    @Test fun missingHomeIsIndependentOfPermission() {
+        for (healthy in listOf(false,true)) assertNotEquals(R.string.home_auto_permission_missing,homePresentation(normal,false,healthy,now).title)
+    }
     private val now=Instant.parse("2026-12-15T00:00:00Z")
     private val fixture=Wire.decodeFromJsonElement<Status>(Wire.parseToJsonElement(File(System.getProperty("contractsDir"),"fixtures/status-home.json").readText()).jsonObject.getValue("response").jsonObject.getValue("body"))
     private val normal=ClimateState(status=fixture.copy(control=SessionState(CommonMode.auto,true,false,null)),settings=SettingsResponse("settings_ui",1,2,defaultSettings()),connected=true)

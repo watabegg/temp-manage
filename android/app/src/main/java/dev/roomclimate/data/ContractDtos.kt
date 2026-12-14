@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonClassDiscriminator
 
-const val CONTRACT_SCHEMA_SHA = "6aa525ef338f4821f5a354a7aeebc6dfaa6e10e38cc33d14bc44ca03ece2a573"
+const val CONTRACT_SCHEMA_SHA = "be780b6c6ce2068562dde44a0182566ba0c44e74d165df79317d1828acba4595"
 
 @Serializable
 data class CommandRequest(
@@ -92,7 +92,7 @@ data class DesiredAcState(
     val mode: dev.roomclimate.data.CommonSeason,
     val setpointC: Double,
     val fan: DesiredAcStateFan
-) { init { require(setpointC.isFinite()); require(setpointC >= 16); require(setpointC <= 30); require(setpointC / 0.5 == kotlin.math.floor(setpointC / 0.5)) } }
+) { init { require(setpointC.isFinite()); require(setpointC >= 16); require(setpointC <= 30); require(java.math.BigDecimal.valueOf(setpointC).remainder(java.math.BigDecimal.valueOf(0.5)).signum() == 0) } }
 
 @Serializable
 enum class DeviceRegisterRequestNotificationDestinationType { `fid` }
@@ -141,6 +141,9 @@ enum class EventsDecisionProvider { `openai`, `workers_ai`, `rules` }
 enum class EventsDecisionAction { `hold`, `off`, `set` }
 
 @Serializable
+enum class EventsDecisionGate { `validated`, `cancelled`, `paused`, `permission`, `monitor`, `cooldown`, `shadow`, `disarmed`, `busy` }
+
+@Serializable
 data class EventsDecision(
     val decisionId: dev.roomclimate.data.CommonId,
     val at: dev.roomclimate.data.CommonTimestamp,
@@ -148,8 +151,13 @@ data class EventsDecision(
     val reasonCode: dev.roomclimate.data.CommonReasonCode,
     val reasonJa: String,
     val action: EventsDecisionAction,
-    val controlRevision: dev.roomclimate.data.CommonCounter
-) { init { require(decisionId.length >= 1); require(decisionId.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(decisionId)); require(at.length >= 20); require(at.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(at)); java.time.Instant.parse(at); require(reasonJa.length >= 1); require(reasonJa.length <= 500); require(controlRevision >= 0L); require(controlRevision <= 9007199254740991L) } }
+    val controlRevision: dev.roomclimate.data.CommonCounter,
+    val temperatureC: dev.roomclimate.data.CommonTemperatureC? = null,
+    val band: dev.roomclimate.data.SettingsBand? = null,
+    val sensorAgeMs: dev.roomclimate.data.CommonCounter? = null,
+    val gate: EventsDecisionGate? = null,
+    val executable: Boolean? = null
+) { init { require(decisionId.length >= 1); require(decisionId.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(decisionId)); require(at.length >= 20); require(at.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(at)); java.time.Instant.parse(at); require(reasonJa.length >= 1); require(reasonJa.length <= 500); require(controlRevision >= 0L); require(controlRevision <= 9007199254740991L); if (temperatureC != null) { require(temperatureC.isFinite()); require(temperatureC >= -50); require(temperatureC <= 60) }; if (sensorAgeMs != null) { require(sensorAgeMs >= 0L); require(sensorAgeMs <= 9007199254740991L) } } }
 
 @Serializable
 enum class EventsNotificationKind { `away_reminder`, `dependency_failure`, `test` }
@@ -343,6 +351,18 @@ data class JobsAccepted(
 ) { init { require(requestId.length >= 1); require(requestId.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(requestId)); require(jobId.length >= 1); require(jobId.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(jobId)) } }
 
 @Serializable
+data class JobsReceiptRequest(
+    val installEpoch: dev.roomclimate.data.CommonId,
+    val notificationId: dev.roomclimate.data.CommonId
+) { init { require(installEpoch.length >= 1); require(installEpoch.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(installEpoch)); require(notificationId.length >= 1); require(notificationId.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(notificationId)) } }
+
+@Serializable
+data class JobsReceiptResponse(
+    val notificationId: dev.roomclimate.data.CommonId,
+    val ackAt: dev.roomclimate.data.CommonTimestamp
+) { init { require(notificationId.length >= 1); require(notificationId.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(notificationId)); require(ackAt.length >= 20); require(ackAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(ackAt)); java.time.Instant.parse(ackAt) } }
+
+@Serializable
 enum class PredictionModelKind { `trend_continuation`, `off_response` }
 
 @Serializable
@@ -422,11 +442,18 @@ data class PresenceSyncResponse(
 ) { init { require(requestId.length >= 1); require(requestId.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(requestId)); require(controlRevision >= 0L); require(controlRevision <= 9007199254740991L); if (appliedSnapshotEventId != null) { require(appliedSnapshotEventId.length >= 1); require(appliedSnapshotEventId.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(appliedSnapshotEventId)) }; require(recordedEventIds.size <= 101); recordedEventIds.forEach { item -> require(item.length >= 1); require(item.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(item)) }; require(ignoredEventIds.size <= 101); ignoredEventIds.forEach { item -> require(item.length >= 1); require(item.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(item)) } } }
 
 @Serializable
+data class PresenceStateAwayEpisode(
+    val id: dev.roomclimate.data.CommonId,
+    val startedAt: dev.roomclimate.data.CommonTimestamp
+) { init { require(id.length >= 1); require(id.length <= 128); require(Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\$").matches(id)); require(startedAt.length >= 20); require(startedAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(startedAt)); java.time.Instant.parse(startedAt) } }
+
+@Serializable
 data class PresenceState(
     val observedState: dev.roomclimate.data.CommonPresence,
     val lastEvidence: dev.roomclimate.data.PresenceEvidence?,
     val lastPresenceEvidenceAt: dev.roomclimate.data.CommonTimestamp?,
-    val lastDeviceContactAt: dev.roomclimate.data.CommonTimestamp?
+    val lastDeviceContactAt: dev.roomclimate.data.CommonTimestamp?,
+    val awayEpisode: PresenceStateAwayEpisode? = null
 ) { init { if (lastPresenceEvidenceAt != null) { require(lastPresenceEvidenceAt.length >= 20); require(lastPresenceEvidenceAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(lastPresenceEvidenceAt)); java.time.Instant.parse(lastPresenceEvidenceAt) }; if (lastDeviceContactAt != null) { require(lastDeviceContactAt.length >= 20); require(lastDeviceContactAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(lastDeviceContactAt)); java.time.Instant.parse(lastDeviceContactAt) } } }
 
 @Serializable
@@ -564,11 +591,18 @@ data class SettingsValuesSleep(
 ) { init { require(start.length >= 5); require(start.length <= 5); require(Regex("^(?:[01]\\d|2[0-3]):[0-5]\\d\$").matches(start)); require(end.length >= 5); require(end.length <= 5); require(Regex("^(?:[01]\\d|2[0-3]):[0-5]\\d\$").matches(end)); require(start != end) } }
 
 @Serializable
+data class SettingsValuesWeatherLocation(
+    val latitude: Double,
+    val longitude: Double
+) { init { require(latitude.isFinite()); require(latitude >= -90); require(latitude <= 90); require(java.math.BigDecimal.valueOf(latitude).remainder(java.math.BigDecimal.valueOf(0.01)).signum() == 0); require(longitude.isFinite()); require(longitude >= -180); require(longitude <= 180); require(java.math.BigDecimal.valueOf(longitude).remainder(java.math.BigDecimal.valueOf(0.01)).signum() == 0) } }
+
+@Serializable
 data class SettingsValues(
     val season: dev.roomclimate.data.CommonSeason,
     val comfortBands: SettingsValuesComfortBands,
     val sleep: SettingsValuesSleep,
-    val remindWhenUnknown: Boolean
+    val remindWhenUnknown: Boolean,
+    val weatherLocation: SettingsValuesWeatherLocation? = null
 )
 
 @Serializable
@@ -627,6 +661,9 @@ data class StatusDiagnosticsDailyAttempts(
 ) { init { require(dateUtc.length >= 10); require(dateUtc.length <= 10); require(Regex("^\\d{4}-\\d{2}-\\d{2}\$").matches(dateUtc)); java.time.LocalDate.parse(dateUtc); require(decisionCycles >= 0L); require(decisionCycles <= 100L); require(openai >= 0L); require(openai <= 1000L); require(workersAi >= 0L); require(workersAi <= 1000L); require(inputTokens >= 0L); require(inputTokens <= 9007199254740991L); require(outputTokens >= 0L); require(outputTokens <= 9007199254740991L) } }
 
 @Serializable
+enum class StatusDiagnosticsLastDecisionProvider { `openai`, `workers_ai`, `rules` }
+
+@Serializable
 data class StatusDiagnostics(
     val lastTickAt: dev.roomclimate.data.CommonTimestamp?,
     val lastSensorFetchAt: dev.roomclimate.data.CommonTimestamp?,
@@ -638,7 +675,8 @@ data class StatusDiagnostics(
     val lastPresenceEvidenceAt: dev.roomclimate.data.CommonTimestamp?,
     val pushHealth: dev.roomclimate.data.CommonHealth,
     val dailyAttempts: StatusDiagnosticsDailyAttempts,
-    val releaseId: String
+    val releaseId: String,
+    val lastDecisionProvider: StatusDiagnosticsLastDecisionProvider? = null
 ) { init { if (lastTickAt != null) { require(lastTickAt.length >= 20); require(lastTickAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(lastTickAt)); java.time.Instant.parse(lastTickAt) }; if (lastSensorFetchAt != null) { require(lastSensorFetchAt.length >= 20); require(lastSensorFetchAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(lastSensorFetchAt)); java.time.Instant.parse(lastSensorFetchAt) }; if (lastWeatherAt != null) { require(lastWeatherAt.length >= 20); require(lastWeatherAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(lastWeatherAt)); java.time.Instant.parse(lastWeatherAt) }; if (lastDecisionAt != null) { require(lastDecisionAt.length >= 20); require(lastDecisionAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(lastDecisionAt)); java.time.Instant.parse(lastDecisionAt) }; if (lastPresenceEvidenceAt != null) { require(lastPresenceEvidenceAt.length >= 20); require(lastPresenceEvidenceAt.length <= 24); require(Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z\$").matches(lastPresenceEvidenceAt)); java.time.Instant.parse(lastPresenceEvidenceAt) }; require(releaseId.length >= 1); require(releaseId.length <= 128) } }
 
 @Serializable

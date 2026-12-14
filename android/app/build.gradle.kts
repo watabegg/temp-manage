@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.serialization)
     alias(libs.plugins.ksp)
 }
-val firebaseConfigured = file("google-services.json").isFile
+val firebaseConfigured = !providers.gradleProperty("withoutFirebase").isPresent && file("google-services.json").isFile
 if (firebaseConfigured) apply(plugin = "com.google.gms.google-services")
 fun signingValue(property: String, environment: String) = providers.gradleProperty(property).orElse(providers.environmentVariable(environment)).orNull
 val releaseStore = signingValue("releaseStoreFile", "ROOM_CLIMATE_STORE_FILE")
@@ -46,6 +46,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencyLocking { lockAllConfigurations() }
 dependencies {
+    implementation(libs.maplibre)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.tooling.preview); debugImplementation(libs.compose.tooling)
     implementation(libs.compose.ui); implementation(libs.compose.foundation); implementation(libs.compose.material3)

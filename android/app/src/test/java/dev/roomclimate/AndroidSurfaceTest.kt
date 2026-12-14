@@ -1,0 +1,44 @@
+package dev.roomclimate
+
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Guards resource and platform wiring that the JVM presentation tests cannot inflate. */
+class AndroidSurfaceTest {
+    private val root=File(requireNotNull(System.getProperty("contractsDir"))).parentFile!!.resolve("android/app/src/main")
+    private fun source(path:String)=root.resolve("java/dev/roomclimate/$path.kt").readText()
+    @Test fun roundedResourcesAndAdaptiveLauncher() {
+        assertTrue(source("ui/Glyphs").contains("Settings(R.drawable.ic_settings)"))
+        assertTrue(root.resolve("res/mipmap-anydpi-v33/ic_launcher.xml").readText().contains("monochrome"))
+        assertTrue(root.resolve("res/drawable/launcher_foreground.xml").readText().contains("ic_thermostat"))
+        assertEquals(1,Regex("Temp Manage").findAll(root.resolve("res/values/strings.xml").readText()).count())
+    }
+    @Test fun secretIsMaskedAndNotSavedAcrossRecreation() {
+        val form=source("ui/SettingsAndSetup")
+        assertTrue(form.contains("KeyboardType.Password"))
+        assertTrue(form.contains("clearAndSetSemantics"))
+        assertFalse(form.contains("rememberTextFieldState()"))
+        assertTrue(form.contains("clearFlags(WindowManager.LayoutParams.FLAG_SECURE)"))
+        assertFalse(source("MainActivity").contains("FLAG_SECURE"))
+    }
+    @Test fun oneNamedSwitchAndSeparateOsNavigation() {
+        val settings=source("ui/SettingsAndSetup")
+        assertTrue(settings.contains("toggleable("))
+        assertTrue(settings.contains("Switch(checked,null"))
+        assertFalse(settings.contains("Toggle(R.string.settings_away_notif_label"))
+    }
+    @Test fun noCoordinateFieldsAndMapRetainsCreditsAndRetry() {
+        assertFalse(source("ui/SettingsAndSetup").contains("field_latitude"))
+        val map=source("ui/HomeMap")
+        assertTrue(map.contains("OpenStreetMap"))
+        assertTrue(map.contains("TileOperation.Error"))
+        assertTrue(map.contains("common_retry"))
+    }
+    @Test fun setupUsesProductionComponentsAndSegmentedProgress() {
+        val preview=root.parentFile!!.resolve("debug/java/dev/roomclimate/ui/CarbonPreviews.kt").readText()
+        assertFalse(preview.contains("CarbonComfortPreviewContent"))
+        assertTrue(preview.contains("SettingsEditor("))
+        assertTrue(source("ui/SettingsAndSetup").contains("repeat(4)"))
+    }
+}

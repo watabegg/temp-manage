@@ -36,7 +36,7 @@ fun comfortBand(settings: SettingsValues, at: Instant): SettingsBand {
 @Composable fun Segments(labels: List<Int>, selected: Int, onSelect: (Int)->Unit) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer,MaterialTheme.shapes.medium).padding(3.dp),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
         labels.forEachIndexed { i,key ->
-            TextButton({onSelect(i)},Modifier.weight(1f).heightIn(min=42.dp).semantics { this.selected=selected==i;role=Role.Tab },
+            TextButton({onSelect(i)},Modifier.weight(1f).heightIn(min=48.dp).semantics { this.selected=selected==i;role=Role.Tab },
                 shape=MaterialTheme.shapes.extraSmall,contentPadding=PaddingValues(4.dp),
                 colors=ButtonDefaults.textButtonColors(containerColor=if(selected==i)MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,contentColor=MaterialTheme.colorScheme.onSurface)) {Label(key)}
         }
@@ -51,13 +51,20 @@ fun comfortBand(settings: SettingsValues, at: Instant): SettingsBand {
         Segments(listOf(R.string.trends_range_6h,R.string.trends_range_24h,R.string.trends_range_7d),listOf(6,24,168).indexOf(hours)){onRange(listOf(6,24,168)[it])}
         val series=state.series
         if(series==null || series.points.isEmpty()) {Label(R.string.trends_empty);return@Column}
+        val markers=state.trend?.items ?: state.events
+        state.status?.sensor?.let {
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                SmallLabel(R.string.home_age_at_time,localTime(it.fetchedAt))
+                MeasurementTime(it.measuredAt)
+            }
+        }
         listOf(0,2,1).forEach {panel->
             if(panel>0)HorizontalDivider()
-            ClimatePlot(series,state.settings?.settings,state.events,panel,hours==168)
+            ClimatePlot(series,state.settings?.settings,markers,panel,hours==168)
         }
         Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
             SmallLabel(R.string.trends_legend_band)
-            SmallLabel(R.string.trends_legend_commands,commandsInRange(state.events,series).size)
+            SmallLabel(if(state.trend?.partial==false)R.string.trends_legend_commands else R.string.partial_commands,commandsInRange(markers,series).size)
             SmallLabel(R.string.trends_legend_gap)
         }
         state.seriesUpdatedAt?.let{SmallLabel(R.string.trends_updated_at,chartTime(it))}

@@ -15,6 +15,7 @@ location = "21.3.0"
 firebase = "35.3.0"
 core = "1.17.0"
 [libraries]
+maplibre = { module = "org.maplibre.gl:android-sdk", version = "13.8.0" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
 compose-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-tooling = { module = "androidx.compose.ui:ui-tooling" }

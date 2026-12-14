@@ -1,4 +1,4 @@
-"""Import all Carbon copy; retain only referenced Android-specific strings."""
+"""Fill missing Carbon keys while retaining the shorter approved Android copy."""
 import pathlib
 import re
 import xml.etree.ElementTree as E
@@ -17,6 +17,7 @@ def copy_table(path):
     return values
 
 carbon = copy_table(root / 'docs/ui-carbon/states.md')
+existing = {element.get('name'): element for element in E.parse(destination).getroot()}
 used = set()
 for path in (root / 'android/app/src').rglob('*'):
     if path.is_file() and path.suffix in ('.kt', '.xml') and path != destination:
@@ -24,6 +25,9 @@ for path in (root / 'android/app/src').rglob('*'):
             used.update(filter(None, pair))
 strings = E.Element('resources')
 for key, value in carbon.items():
+    if key in existing:
+        strings.append(existing[key])
+        continue
     attrs = {'name': key}
     if not re.search(r'%\d+\$[sdf]', value):
         attrs['formatted'] = 'false'

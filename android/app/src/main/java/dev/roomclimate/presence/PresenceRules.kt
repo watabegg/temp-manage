@@ -37,3 +37,7 @@ fun presenceBatch(epoch: String, latest: PresenceRow?, pending: List<PresenceRow
     return PresenceSyncRequest(epoch,PresenceSnapshot(snapshot,healthy,total.coerceAtMost(10000).toLong()),
         pending.filter { it.eventId != snapshot?.eventId }.take(100).map { it.observation(clock) })
 }
+
+// Compare observation times, never callback order or wall time. A tie cannot renew HOME.
+fun newerHome(last:PresenceRow?,boot:Int,fixMs:Long) =
+    last==null || last.bootId!=boot || fixMs>last.elapsedMs-last.initialAgeMs

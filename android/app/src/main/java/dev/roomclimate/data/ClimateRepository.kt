@@ -10,7 +10,7 @@ import java.time.Instant
 
 /** All screen actions read this confirmed state; transient form edits live separately in Compose. */
 data class ClimateState(val status: Status? = null, val settings: SettingsResponse? = null,
-    val series: SeriesResponse? = null, val events: List<EventsItem> = emptyList(), val nextCursor: String? = null,
+    val trend:TrendEvents?=null, val awaySeries:SeriesResponse?=null, val series: SeriesResponse? = null, val events: List<EventsItem> = emptyList(), val nextCursor: String? = null,
     val connected: Boolean = false, val busy: Boolean = false, val authRequired: Boolean = false,
     val uncertainMutation: Boolean = false, val errorCode: String? = null, val notice: Notice? = null,
     val updatedAt: String? = null, val seriesUpdatedAt: String? = null, val eventsUpdatedAt: String? = null, val command: CommandRecord? = null, val unresolvedCommands: Int = 0)
@@ -38,6 +38,7 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         mutable.update { it.copy(status=status?.let { row -> runCatching { Wire.decodeFromString<Status>(row.body) }.getOrNull() },
             settings=settings?.let { row -> runCatching { Wire.decodeFromString<SettingsResponse>(row.body) }.getOrNull() },
             series=series?.let { row -> runCatching { Wire.decodeFromString<SeriesResponse>(row.body) }.getOrNull() },
+            nextCursor=events?.let { row -> runCatching { Wire.decodeFromString<EventsResponse>(row.body).nextCursor }.getOrNull() },
             events=events?.let { row -> runCatching { Wire.decodeFromString<EventsResponse>(row.body).items }.getOrNull() } ?: emptyList(),
             updatedAt=status?.fetchedAt, seriesUpdatedAt=series?.fetchedAt, eventsUpdatedAt=events?.fetchedAt,
             connected=false,unresolvedCommands=unresolved) }
@@ -53,11 +54,12 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         try { refreshOrThrow();registerDevice() } catch(e: Exception) { failure(e,false);throw e }
         finally { mutable.update { it.copy(busy=false) } }
     }
-    suspend fun registerDevice() {
-        val c=config.current(); val id=identity()
-        api.register(DeviceRegisterRequest(id.installEpoch,c.fid?.takeIf { c.pushRegistered }?.let {
+    suspend fun registerDevice(snapshot:LocalConfig?=null) {
+        val c=snapshot ?: config.current(); val id=identity()
+        val ack=api.register(DeviceRegisterRequest(id.installEpoch,c.fid?.takeIf { c.pushRegistered }?.let {
             DeviceRegisterRequestNotificationDestination(DeviceRegisterRequestNotificationDestinationType.fid,it)
         }))
+        require(ack.installEpoch==id.installEpoch)
     }
     suspend fun refresh() { runCatching { refreshOrThrow() }.onFailure { failure(it,false) } }
     private suspend fun refreshOrThrow() = refreshLock.withLock {
@@ -108,10 +110,10 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         // The ACK already confirms this request even if a subsequent read fails.
         refresh()
     }
-    suspend fun settings(values: SettingsValues,expectedVersion: Long = state.value.settings?.version ?: 0) = action {
+    suspend fun settings(values: SettingsValues,expectedVersion: Long = state.value.settings?.version ?: 0,weatherConsent:Boolean=false) = action {
         values.validate();refreshOrThrow()
         val before=state.value.settings ?: throw IOException()
-        val id=newId(); val ack=api.settings(SettingsUpdateRequest(id,intentTime(),expectedVersion,values))
+        val id=newId(); val ack=api.settings(SettingsUpdateRequest(id,intentTime(),expectedVersion,values),weatherConsent)
         require(ack.requestId==id && ack.version>before.version && ack.controlRevision>=before.controlRevision)
         mutable.update { it.copy(settings=ack,notice=Notice.ACKNOWLEDGED) }
         db.dao().cache(CacheRow("settings",Wire.encodeToString(ack),utc(clock.wallNow())))
@@ -162,14 +164,26 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
             saveCommand(lookup,ack)
         }
     }
-    suspend fun loadSeries(hours: Int) {
+    private val seriesLock=Mutex()
+    suspend fun loadSeries(hours: Int,trend:Boolean=false) = seriesLock.withLock {
+        if(hours==1)mutable.update{it.copy(awaySeries=null)}
+        if(trend)mutable.update{it.copy(trend=null)}
+
         try {
             val now=serverNow() ?: clock.wallNow()
             val step=if(hours>24)3600L else if(hours>6)900L else 60L
             val to=Instant.ofEpochSecond(now.epochSecond/step*step)
             val data=api.series(utc(to.minusSeconds(hours*3600L)),utc(to),if(step==3600L)"1h" else if(step==900L)"15m" else "1m")
+            if(hours==1) {
+                mutable.update{it.copy(awaySeries=data)}
+                return@withLock
+            }
             db.dao().cache(CacheRow("series",Wire.encodeToString(data),utc(clock.wallNow())))
-            mutable.update { it.copy(series=data,seriesUpdatedAt=utc(clock.wallNow())) }
+            mutable.update { it.copy(series=data,seriesUpdatedAt=utc(clock.wallNow()),trend=null) }
+            if(trend) {
+                val history=api.rangeEvents(Instant.parse(data.from))
+                mutable.update{it.copy(trend=history)}
+            }
         } catch(e: Exception) { failure(e,false) }
     }
     suspend fun loadEvents(more: Boolean = false) {
@@ -179,6 +193,7 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
             mutable.update { it.copy(events=if(more)it.events+response.items else response.items,nextCursor=response.nextCursor,eventsUpdatedAt=utc(clock.wallNow())) }
         } catch(e: Exception) { failure(e,false) }
     }
+    fun displayed(ack:JobsReceiptResponse) { mutable.update { it.copy(events=it.events.withReceipt(ack)) } }
     suspend fun testNotification() = action { api.testNotification();mutable.update { it.copy(notice=Notice.REQUEST_QUEUED) } }
     suspend fun evaluate() = action { api.evaluate();mutable.update { it.copy(notice=Notice.REQUEST_QUEUED) } }
     suspend fun feedback(rating: FeedbackRequestRating, observedAt: Instant? = null, note: String? = null) {
@@ -188,4 +203,10 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         mutable.update { it.copy(notice=Notice.FEEDBACK_LOCAL) }
     }
     fun clearNotice() { mutable.update { it.copy(notice=null,errorCode=null) } }
+}
+
+fun List<EventsItem>.withReceipt(ack:JobsReceiptResponse)=map {
+    if(it is EventsItem.Notification && it.data.notificationId==ack.notificationId)
+        it.copy(data=it.data.copy(status=EventsNotificationStatus.acknowledged,ackAt=ack.ackAt))
+    else it
 }

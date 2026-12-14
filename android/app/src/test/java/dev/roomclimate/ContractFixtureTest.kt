@@ -22,12 +22,14 @@ class ContractFixtureTest {
         assertEquals(normalize(body),normalize(Wire.encodeToJsonElement(codec,decoded)))
     }
     private fun requestCodec(operation: String): KSerializer<*>? = when(operation) {
+        "recordNotificationReceipt"->JobsReceiptRequest.serializer()
         "registerDevice"->DeviceRegisterRequest.serializer();"syncPresence"->PresenceSyncRequest.serializer()
         "updateSettings"->SettingsUpdateRequest.serializer();"updateControlSession"->SessionRequest.serializer()
         "createCommand"->CommandRequest.serializer();"createFeedback"->FeedbackRequest.serializer()
         "enqueueEvaluation"->JobsEvaluateRequest.serializer();"testNotification"->JobsNotificationTestRequest.serializer();else->null
     }
     private fun responseCodec(operation: String): KSerializer<*> = when(operation) {
+        "recordNotificationReceipt"->JobsReceiptResponse.serializer()
         "getHealth"->Health.serializer();"getStatus"->Status.serializer();"getSettings","updateSettings"->SettingsResponse.serializer()
         "registerDevice"->DeviceRegisterResponse.serializer();"syncPresence"->PresenceSyncResponse.serializer()
         "updateControlSession"->SessionResponse.serializer();"createCommand","getCommand"->CommandRecord.serializer()
