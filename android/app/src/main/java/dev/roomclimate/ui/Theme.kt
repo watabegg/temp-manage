@@ -18,14 +18,16 @@ private fun type(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
 
 @Composable fun RoomClimateTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val colors = if (dark) darkColorScheme(
+        onBackground=Color(0xFFE6F1F2), secondary=Color(0xFF79DBD5), onSecondary=Color(0xFF003738), secondaryContainer=Color(0xFF153E40), onSecondaryContainer=Color(0xFF79DBD5), surfaceTint=Color(0xFF79DBD5),
         primary=Color(0xFF79DBD5), onPrimary=Color(0xFF003738), primaryContainer=Color(0xFF153E40), onPrimaryContainer=Color(0xFFE6F1F2),
-        background=Color(0xFF101D22), surface=Color(0xFF101D22), surfaceContainer=Color(0xFF192C32), surfaceVariant=Color(0xFF192C32),
+        background=Color(0xFF101D22), surface=Color(0xFF101D22), surfaceContainer=Color(0xFF192C32),surfaceContainerLowest=Color(0xFF101D22),surfaceContainerLow=Color(0xFF17272D),surfaceContainerHigh=Color(0xFF192C32),surfaceContainerHighest=Color(0xFF192C32), surfaceVariant=Color(0xFF192C32),
         onSurface=Color(0xFFE6F1F2), onSurfaceVariant=Color(0xFFB4C9CF), tertiary=Color(0xFFFFB589),
         tertiaryContainer=Color(0xFF482F20), onTertiaryContainer=Color(0xFFFFB589), outline=Color(0xFF88A3AB), outlineVariant=Color(0xFF344C53),
         error=Color(0xFFFFB4AC), errorContainer=Color(0xFF442324), onErrorContainer=Color(0xFFFFB4AC))
     else lightColorScheme(
+        onBackground=Color(0xFF152D36), secondary=Color(0xFF006B6D), onSecondary=Color.White, secondaryContainer=Color(0xFFD6F3EE), onSecondaryContainer=Color(0xFF006B6D), surfaceTint=Color(0xFF006B6D),
         primary=Color(0xFF006B6D), onPrimary=Color.White, primaryContainer=Color(0xFFD6F3EE), onPrimaryContainer=Color(0xFF152D36),
-        background=Color(0xFFF8FBFB), surface=Color(0xFFF8FBFB), surfaceContainer=Color(0xFFEDF3F4), surfaceVariant=Color(0xFFEDF3F4),
+        background=Color(0xFFF8FBFB), surface=Color(0xFFF8FBFB), surfaceContainer=Color(0xFFEDF3F4),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xFFF8FBFB),surfaceContainerHigh=Color(0xFFEDF3F4),surfaceContainerHighest=Color(0xFFEDF3F4), surfaceVariant=Color(0xFFEDF3F4),
         onSurface=Color(0xFF152D36), onSurfaceVariant=Color(0xFF485F68), tertiary=Color(0xFFA84716),
         tertiaryContainer=Color(0xFFFFEBDA), onTertiaryContainer=Color(0xFFA84716), outline=Color(0xFF72888F), outlineVariant=Color(0xFFCDDCDE),
         error=Color(0xFFA53129), errorContainer=Color(0xFFFFEBE7), onErrorContainer=Color(0xFFA53129))

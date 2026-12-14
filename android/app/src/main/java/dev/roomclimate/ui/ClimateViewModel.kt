@@ -27,6 +27,9 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     val selectedEvent=MutableStateFlow<EventsItem?>(null)
     val notificationEpisode=MutableStateFlow<String?>(null)
     val localMessage=MutableStateFlow<Int?>(null)
+    val refreshing=MutableStateFlow(false)
+    val feedbackBusy=MutableStateFlow(false)
+    private var refreshJob: Job?=null
     val rangeHours=MutableStateFlow(6)
     val now=MutableStateFlow(graph.clock.wallNow())
     private var observedSetup=false
@@ -52,7 +55,7 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
         open(Screen.Away)
         refresh();events()
     }
-    fun back() { open(if(screen.value in listOf(Screen.Diagnostics,Screen.Connection,Screen.HomeLocation,Screen.Morning,Screen.Licenses))Screen.Settings else Screen.Home) }
+    fun back() { open(if(screen.value in listOf(Screen.Diagnostics,Screen.Connection,Screen.HomeLocation,Screen.Licenses))Screen.Settings else if(screen.value==Screen.Detail)Screen.History else Screen.Home) }
     fun foreground(context: Context) {
         precise.value=graph.presence.precise();healthy.value=graph.presence.healthy();notifications.value=ClimateNotifications.permitted(context)
         viewModelScope.launch(Dispatchers.IO) {
@@ -62,7 +65,17 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
         }
         ClimateNotifications.register(context)
     }
-    fun refresh() { viewModelScope.launch(Dispatchers.IO) { repository.refresh() } }
+    fun refresh() {
+        if(refreshJob?.isActive==true)return
+        refreshing.value=true
+        refreshJob=viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repository.refresh()
+                if(screen.value in listOf(Screen.Home,Screen.Trend,Screen.Morning))repository.loadSeries(if(screen.value==Screen.Home)6 else if(screen.value==Screen.Morning)24 else rangeHours.value)
+                if(screen.value in listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Away))repository.loadEvents()
+            } finally {refreshing.value=false}
+        }
+    }
     fun connect(url: String,token: String,done: ()->Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
             try { repository.connect(url,token);withContext(Dispatchers.Main){done()} }
@@ -83,12 +96,24 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
         viewModelScope.launch(Dispatchers.IO) { if(repository.settings(values,expectedVersion)!=null) withContext(Dispatchers.Main){done()} }
     }
     fun command(power: DesiredAcStatePower,setpoint: Double?=null) {viewModelScope.launch(Dispatchers.IO){ repository.command(power,setpoint) }}
-    fun reconcile() {viewModelScope.launch(Dispatchers.IO){repository.reconcileCommands()}}
+    fun reconcile(commandId: String?=null) {viewModelScope.launch(Dispatchers.IO){
+        val target=commandId ?: state.value.command?.takeIf{it.result==CommonCommandResult.outcome_unknown}?.commandId
+        if(target!=null)repository.checkCommandResult(target)else repository.reconcileCommands()
+        repository.loadEvents()
+    }}
     fun events(more: Boolean=false) {viewModelScope.launch(Dispatchers.IO){repository.loadEvents(more)}}
     fun series(hours: Int) {rangeHours.value=hours;viewModelScope.launch(Dispatchers.IO){repository.loadSeries(hours)}}
     fun testNotification() {viewModelScope.launch(Dispatchers.IO){repository.testNotification()}}
     fun evaluate() {viewModelScope.launch(Dispatchers.IO){repository.evaluate()}}
-    fun feedback(rating: FeedbackRequestRating, observedAt: Instant?, note: String?) {viewModelScope.launch(Dispatchers.IO){repository.feedback(rating,observedAt,note);ClimateWork.feedback(graph.context)}}
+    fun feedback(rating: FeedbackRequestRating, observedAt: Instant?, note: String?) {
+        if(feedbackBusy.value)return
+        feedbackBusy.value=true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {repository.feedback(rating,observedAt,note);ClimateWork.feedback(graph.context)}
+            catch(e: Exception){if(e is CancellationException)throw e;localMessage.value=R.string.morning_log_save_failed}
+            finally {feedbackBusy.value=false}
+        }
+    }
     fun currentLocation(done: (Double,Double)->Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val location=graph.presence.freshLocation()

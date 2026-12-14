@@ -58,3 +58,7 @@
 - 秘密ファイルは JSON 形式 ~/.config/room-climate/{env}-{climate,gateway}.secrets.json（cf deploy --secrets-file 用）。
 - 既知の不具合: scripts/secrets.mjs（cf workers secrets bulk-edit --file /dev/stdin）が失敗する → backend 修正タスクで直す。
 - UI 正本は Carbon 案（ユーザー決定）。指摘1〜4の修正と states.md 作成を Gemini 4 Carbon High に依頼中。
+
+## SwitchBot 機器（2026-12-15 05:20 実機の SwitchBot アプリで確認）
+- 温湿度計「温湿度計 49」、Hub「ハブミニ B3」(Hub Mini)、IR エアコン「エアコン」（表示: 暖房 24°C）。照明もあり（対象外）。
+- 端末が通話中だったため、開発者オプション（Token/Secret）への操作は中断。通話が終わったら再開: 端末の UI ダンプをスクリプトで解析し、値を表示せず ~/.config/room-climate/*-gateway.secrets.json に直接書く方針。

@@ -35,12 +35,14 @@ import java.time.Instant
         }
         Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
             if(status?.sensor==null)SmallLabel(R.string.home_fetched_never) else {
-                SmallLabel(R.string.fetched_at,localTime(status.sensor.fetchedAt))
-                if(status.sensor.measuredAt==null)SmallLabel(R.string.measurement_unknown)else SmallLabel(R.string.measured_at,localTime(status.sensor.measuredAt))
+                if(status.sensor.measuredAt==null) {
+                    val age=java.time.Duration.between(Instant.parse(status.sensor.fetchedAt),now).seconds.coerceAtLeast(0)
+                    SmallLabel(R.string.home_fetch_meta,stringResource(if(age<60)R.string.elapsed_seconds else R.string.elapsed_minutes,if(age<60)age else age/60))
+                }else {SmallLabel(R.string.fetched_at,localTime(status.sensor.fetchedAt));SmallLabel(R.string.measured_at,localTime(status.sensor.measuredAt))}
             }
         }
         Column(Modifier.fillMaxWidth().clickable(onClick=onTrend).semantics { role=Role.Button },verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,itemVerticalAlignment=Alignment.CenterVertically) {
                 state.settings?.settings?.let {comfortBand(it,now).let{band->SmallLabel(R.string.home_comfort_band,number(band.minC),number(band.maxC))}}
                 Text(stringResource(R.string.home_trends),color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodyMedium,modifier=Modifier.heightIn(min=48.dp).wrapContentHeight())
             }
@@ -51,15 +53,17 @@ import java.time.Instant
             view.cached || status?.control?.paused==true || status?.presence?.observedState!=CommonPresence.home->MaterialTheme.colorScheme.surfaceVariant
             else->MaterialTheme.colorScheme.primaryContainer.copy(alpha=.65f) }
         Column(Modifier.fillMaxWidth().background(boxColor,MaterialTheme.shapes.large).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            val title=if(view.expiresAt==null)stringResource(view.title)else stringResource(view.title,localTime(view.expiresAt))
+            val title=if(view.expiresAt==null)stringResource(view.title)else stringResource(view.title,chartTime(view.expiresAt))
             Text(if(view.cached)stringResource(R.string.home_state_as_of,title,localTime(state.updatedAt))else title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.semantics{heading()})
             status?.presence?.lastEvidence?.let {evidence->
-                SmallLabel(R.string.presence_last_observation,localTime(evidence.observedAt),stringResource(if(evidence.source==PresenceEvidenceSource.manual)R.string.presence_source_manual else R.string.presence_source_location))
+                if(evidence.presence==CommonPresence.home && evidence.source!=PresenceEvidenceSource.manual)SmallLabel(R.string.home_presence_observed,chartTime(evidence.observedAt))
+                else SmallLabel(R.string.presence_last_observation,localTime(evidence.observedAt),stringResource(if(evidence.source==PresenceEvidenceSource.manual)R.string.presence_source_manual else R.string.presence_source_location))
             }
             view.note?.let{SmallLabel(it)}
             if(view.cached)SmallLabel(R.string.home_current_settings_unconfirmed)
             if(!view.cached && view.expiresAt!=null && view.note==null)state.settings?.settings?.let {settings->
-                SmallLabel(R.string.home_schedule, stringResource(if(settings.season==CommonSeason.heat)R.string.season_heat else R.string.season_cool),settings.sleep.start,settings.sleep.end)
+                val band=comfortBand(settings,now)
+                SmallLabel(R.string.home_day_schedule,stringResource(if(settings.season==CommonSeason.heat)R.string.season_heat else R.string.season_cool),number(band.minC),number(band.maxC))
             }
             Action(if(status?.control?.paused==true)R.string.home_action_resume_auto else R.string.home_action_pause_auto,manualEnabled,filled=!view.staleSensor && !view.cached,onClick=onPause)
             if(status?.control?.paused==true)SmallLabel(R.string.home_auto_pause_power_note)
@@ -69,7 +73,7 @@ import java.time.Instant
             Column(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(onClick=onHistory).semantics(mergeDescendants=true){role=Role.Button}) {
                 Text(if(status?.acKnowledge?.lastCommand==null)stringResource(R.string.home_last_command_empty)else stringResource(R.string.home_last_command,commandText(status.acKnowledge.lastCommand)),style=MaterialTheme.typography.titleMedium)
                 SmallLabel(R.string.home_running_state_unknown)
-                if(status?.acKnowledge?.lastCommand!=null)Text(localTime(status.acKnowledge.lastCommandAt)+" · "+resultText(status.acKnowledge.lastCommandResult),style=MaterialTheme.typography.bodyMedium)
+                if(status?.acKnowledge?.lastCommand!=null)Text(status.acKnowledge.lastCommandAt?.let{chartTime(it)} ?: stringResource(R.string.value_unknown),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if(view.uncertain) {
                 SmallLabel(R.string.home_command_outcome_unknown)
@@ -80,7 +84,15 @@ import java.time.Instant
         // Secondary manual controls remain available below the primary dashboard.
         TextButton(onSet,Modifier.heightIn(min=48.dp),enabled=onEnabled){Label(R.string.home_action_set)}
         if(!onEnabled && state.connected)SmallLabel(R.string.home_manual_on_home_required)
-        TextButton(onSleep,Modifier.heightIn(min=48.dp),enabled=manualEnabled){Label(R.string.home_sleep_now_action)}
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            TextButton(onSleep,Modifier.heightIn(min=48.dp),enabled=manualEnabled){Glyph(ClimateGlyph.Sleep);Label(R.string.home_sleep_now_action)}
+            var details by remember{mutableStateOf(false)}
+            TextButton({details=!details},Modifier.heightIn(min=48.dp)){Label(R.string.fetch_details)}
+            if(details)Column(Modifier.fillMaxWidth()) {
+                SmallLabel(R.string.fetched_at,localTime(status?.sensor?.fetchedAt))
+                status?.weather?.let{SmallLabel(R.string.diag_weather_time);SmallLabel(R.string.fetched_at,localTime(it.fetchedAt));SmallLabel(R.string.weather_source_time,localTime(it.sourceTime))}
+            }
+        }
     }
 }
 fun sixHourSeries(series: SeriesResponse): SeriesResponse {
@@ -100,9 +112,9 @@ fun sixHourSeries(series: SeriesResponse): SeriesResponse {
 fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(state,false,vm.repository.serverNow())
 
 @Composable fun HistoryScreen(vm: ClimateViewModel,state: ClimateState) {
-    HistoryContent(state,{vm.selectedEvent.value=it;vm.open(Screen.Detail)},{vm.events(true)},{vm.reconcile()})
+    HistoryContent(state,{vm.selectedEvent.value=it;vm.open(Screen.Detail)},{vm.events(true)},{vm.reconcile(it)})
 }
-@Composable fun HistoryContent(state: ClimateState,onEvent: (EventsItem)->Unit,onMore: ()->Unit,onResult: ()->Unit) {
+@Composable fun HistoryContent(state: ClimateState,onEvent: (EventsItem)->Unit,onMore: ()->Unit,onResult: (String)->Unit) {
     var filter by remember{mutableIntStateOf(0)}
     val tabs=listOf(R.string.history_tab_decisions,R.string.history_tab_commands,R.string.history_tab_notifications)
     val filtered=state.events.filter {when(filter){0->it is EventsItem.Decision;1->it is EventsItem.Command;else->it is EventsItem.Notification}}
@@ -115,7 +127,7 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
                     Text(chartTime(eventTime(event)),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         EventSummary(event,showTime=false)
-                        if(event is EventsItem.Command && event.data.result==CommonCommandResult.outcome_unknown)TextButton(onResult,enabled=state.connected&&!state.busy){Label(R.string.common_check_result)}
+                        if(event is EventsItem.Command && event.data.result==CommonCommandResult.outcome_unknown)TextButton({onResult(event.data.commandId)},enabled=state.connected&&!state.busy){Label(R.string.common_check_result)}
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal=20.dp))
@@ -142,7 +154,7 @@ fun eventTime(event: EventsItem) = when(event){is EventsItem.Command->event.data
         is EventsItem.Notification->{
             Text(stringResource(when(event.data.kind){EventsNotificationKind.away_reminder->R.string.away_notify_title;EventsNotificationKind.test->R.string.onboarding_test_notifications;else->R.string.notification_connection}),style=MaterialTheme.typography.titleSmall)
             Text(event.data.messageJa,style=MaterialTheme.typography.bodyMedium)
-            SmallLabel(notificationResult(event.data.status))
+            SmallLabel(notificationResult(event.data.status,event.data.ackAt))
         }
     }
 }
@@ -192,7 +204,11 @@ fun eventTime(event: EventsItem) = when(event){is EventsItem.Command->event.data
             val window=lastCompletedSleep(now,settings.sleep.start,settings.sleep.end)
             Text(stringResource(R.string.chart_period,localTime(utc(window.startsAt)),localTime(utc(window.wakesAt))),style=MaterialTheme.typography.titleSmall)
             val night=state.series?.copy(from=utc(window.startsAt),to=utc(window.wakesAt),points=state.series.points.filter{Instant.parse(it.at)>=window.startsAt && Instant.parse(it.at)<window.wakesAt})
-            if(night==null || night.points.isEmpty())Label(R.string.morning_no_data)else ClimatePlot(night,settings,emptyList(),mini=true)
+            if(night==null || night.points.isEmpty())Label(R.string.morning_no_data)else {
+                ClimatePlot(night,settings,emptyList(),mini=true)
+                SmallLabel(R.string.morning_minmax,number(night.points.mapNotNull{it.temperatureC.min}.minOrNull()),number(night.points.mapNotNull{it.temperatureC.max}.maxOrNull()),night.points.sumOf{it.temperatureC.count})
+                if(night.points.any{it.temperatureC.gap})SmallLabel(R.string.trends_missing_gap_note)
+            }
         }
         Text(stringResource(R.string.morning_log_title),style=MaterialTheme.typography.titleMedium)
         val ratings=listOf(FeedbackRequestRating.hot,FeedbackRequestRating.comfortable,FeedbackRequestRating.cold)

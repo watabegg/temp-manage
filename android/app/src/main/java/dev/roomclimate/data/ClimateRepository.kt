@@ -141,6 +141,12 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         val unresolved=db.dao().unresolved().size
         mutable.update { it.copy(command=ack,unresolvedCommands=unresolved) }
     }
+    /** Explicit history lookup: GET only, including terminal outcome_unknown records. */
+    suspend fun checkCommandResult(commandId: String) = action {
+        val ack=api.command(commandId)
+        mutable.update {it.copy(command=ack)}
+        refresh()
+    }
     suspend fun reconcileCommands() = action {
         refreshOrThrow()
         for(lookup in db.dao().unresolved()) {

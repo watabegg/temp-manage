@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -54,20 +55,21 @@ fun comfortBand(settings: SettingsValues, at: Instant): SettingsBand {
             if(panel>0)HorizontalDivider()
             ClimatePlot(series,state.settings?.settings,state.events,panel,hours==168)
         }
-        Label(R.string.trends_legend_command)
+        Text(stringResource(R.string.trends_legend_command),style=MaterialTheme.typography.bodySmall)
         if(hours==168)Label(R.string.trends_min_max)
         Label(R.string.chart_command_count,commandsInRange(state.events,series).size)
         Text(stringResource(R.string.trend_cache_at,localTime(state.seriesUpdatedAt)),style=MaterialTheme.typography.bodySmall)
     }
 }
 fun commandsInRange(events: List<EventsItem>,series: SeriesResponse) = events.filterIsInstance<EventsItem.Command>().filter {
-    val at=Instant.parse(it.data.dispatchedAt ?: it.data.preparedAt)
+    val at=it.data.dispatchedAt?.let(Instant::parse) ?: return@filter false
     at>=Instant.parse(series.from) && at<Instant.parse(series.to)
 }
 
 /** Separate axes, stepped comfort bands, explicit holes, and diamonds for sent commands. */
 @Composable fun ClimatePlot(series: SeriesResponse,settings: SettingsValues?,events: List<EventsItem>,panel: Int=0,week: Boolean=false,mini: Boolean=false) {
-    val points=series.points
+    if(series.points.isEmpty()){Label(R.string.trends_empty);return}
+    val points=plotBuckets(series)
     if(points.isEmpty()) {Label(R.string.trends_empty);return}
     var selected by remember(series,panel){mutableIntStateOf(-1)}
     val values=points.map{it.value(panel)}
@@ -87,6 +89,7 @@ fun commandsInRange(events: List<EventsItem>,series: SeriesResponse) = events.fi
     val color=when(panel){0->MaterialTheme.colorScheme.primary;1->MaterialTheme.colorScheme.onSurfaceVariant;else->humidityColor()}
     val grid=MaterialTheme.colorScheme.outlineVariant;val hatch=MaterialTheme.colorScheme.outline
     val bandColor=MaterialTheme.colorScheme.primaryContainer;val commandColor=MaterialTheme.colorScheme.tertiary
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
     if(!mini)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
         Text(label,style=MaterialTheme.typography.titleSmall)
         Text(stringResource(if(week)R.string.chart_average else R.string.chart_value,number(if(week)average else values.lastOrNull{it.average!=null}?.average),unit),style=MaterialTheme.typography.titleSmall,color=color)
@@ -98,24 +101,42 @@ fun commandsInRange(events: List<EventsItem>,series: SeriesResponse) = events.fi
             fun y(value: Double)=height-((value-low)/(high-low)*height).toFloat()
             fun x(i: Int)=(i+.5f)*step
             for(i in 0..2)drawLine(grid,Offset(0f,height*i/2),Offset(size.width,height*i/2),1f)
-            if(panel==0)bands.forEachIndexed {i,band->if(band!=null)drawRect(bandColor,Offset(i*step,y(band.maxC)),Size(step,y(band.minC)-y(band.maxC)))}
-            values.forEachIndexed {i,v->
-                if(v.gap || v.average==null) {
-                    val left=i*step;val right=(i+1)*step
-                    drawRect(grid.copy(alpha=.2f),Offset(left,0f),Size(step,height))
-                    var start=-height
-                    while(start<step) {
-                        val y1=maxOf(0f,-start);val y2=minOf(height,step-start)
-                        if(y2>=y1)drawLine(hatch,Offset(left+start+y1,height-y1),Offset(left+start+y2,height-y2),1f)
-                        start+=6.dp.toPx()
+            if(panel==0) {
+                var first=0
+                while(first<bands.size) {
+                    val band=bands[first];var end=first+1
+                    while(end<bands.size && bands[end]==band)end++
+                    if(band!=null)drawRect(bandColor,Offset(first*step,y(band.maxC)),Size((end-first)*step,y(band.minC)-y(band.maxC)))
+                    first=end
+                }
+            }
+            var firstGap=0
+            while(firstGap<values.size) {
+                if(!values[firstGap].gap && values[firstGap].average!=null){firstGap++;continue}
+                var end=firstGap+1
+                while(end<values.size && (values[end].gap || values[end].average==null))end++
+                val left=firstGap*step;val right=end*step
+                drawRect(grid.copy(alpha=.2f),Offset(left,0f),Size(right-left,height))
+                clipRect(left,0f,right,height) {
+                    var stripe=left-height
+                    while(stripe<right) {
+                        drawLine(hatch,Offset(stripe,height),Offset(stripe+height,0f),1f)
+                        stripe+=6.dp.toPx()
                     }
                 }
+                firstGap=end
+            }
+            val line=Path();var drawing=false
+            values.forEachIndexed {i,v->
+                if(v.gap || v.average==null)drawing=false
                 if(v.average!=null && !v.gap) {
                     if(week && v.min!=null && v.max!=null)drawLine(color.copy(alpha=.24f),Offset(x(i),y(v.min)),Offset(x(i),y(v.max)),step.coerceAtLeast(1f))
-                    if(i>0 && !values[i-1].gap && values[i-1].average!=null)drawLine(color,Offset(x(i-1),y(values[i-1].average!!)),Offset(x(i),y(v.average)),2.dp.toPx(),pathEffect=if(panel==1)PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),4.dp.toPx()))else null)
+                    if(drawing)line.lineTo(x(i),y(v.average))else line.moveTo(x(i),y(v.average))
+                    drawing=true
                     if(i==values.lastIndex)drawCircle(color,3.dp.toPx(),Offset(x(i),y(v.average)))
                 }
             }
+            drawPath(line,color,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(),pathEffect=if(panel==1)PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),4.dp.toPx()))else null))
             if(panel==0) {
                 val from=Instant.parse(series.from).toEpochMilli();val duration=(Instant.parse(series.to).toEpochMilli()-from).coerceAtLeast(1)
                 commands.forEach {event->
@@ -139,5 +160,16 @@ fun commandsInRange(events: List<EventsItem>,series: SeriesResponse) = events.fi
         if(missing>0)Text(stringResource(R.string.chart_gaps,missing),style=MaterialTheme.typography.bodySmall)
         if(selected in points.indices)Text(stringResource(R.string.trend_point,localTime(points[selected].at),number(values[selected].average),number(values[selected].min),number(values[selected].max),values[selected].count),style=MaterialTheme.typography.bodyMedium)
     }
+    }
 }
 fun chartTime(value: String,week: Boolean=false): String = java.time.format.DateTimeFormatter.ofPattern(if(week)"M/d" else "H:mm",java.util.Locale.JAPAN).withZone(java.time.ZoneId.of("Asia/Tokyo")).format(Instant.parse(value))
+
+/** Preserve elapsed time: absent buckets are holes rather than compressed or interpolated time. */
+fun plotBuckets(series: SeriesResponse): List<SeriesBucket> {
+    val step=when(series.resolution){SeriesResponseResolution.`1m`->60L;SeriesResponseResolution.`15m`->900L;SeriesResponseResolution.`1h`->3600L}
+    val from=Instant.parse(series.from);val to=Instant.parse(series.to)
+    val count=kotlin.math.ceil((to.epochSecond-from.epochSecond).toDouble()/step).toInt().coerceIn(0,1000)
+    val existing=series.points.filter{Instant.parse(it.at)>=from && Instant.parse(it.at)<to}.associateBy{((Instant.parse(it.at).epochSecond-from.epochSecond)/step).toInt()}
+    return List(count){i->existing[i] ?: SeriesBucket(utc(from.plusSeconds(i*step)),
+        SeriesTemperatureAggregate(null,null,null,0,true),SeriesHumidityAggregate(null,null,null,0,true),SeriesOutdoorAggregate(null,null,null,0,true))}
+}

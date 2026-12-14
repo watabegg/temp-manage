@@ -48,7 +48,7 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
 }
 @Composable fun Action(@StringRes title: Int,enabled: Boolean=true,filled: Boolean=false,onClick: ()->Unit) {
     if(filled) Button(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=MaterialTheme.shapes.medium){Label(title)}
-    else OutlinedButton(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=MaterialTheme.shapes.medium){Label(title)}
+    else OutlinedButton(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=MaterialTheme.shapes.medium,colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.onSurface)){Label(title)}
 }
 @Composable fun Banner(text: String,error: Boolean=false,onClick: (()->Unit)?=null) {
     val colors=MaterialTheme.colorScheme
@@ -56,12 +56,12 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
         .semantics { liveRegion=LiveRegionMode.Polite },verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         WarningGlyph(error)
         Text(text,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
-        if(onClick!=null) TextButton(onClick,Modifier.heightIn(min=48.dp)){Label(R.string.action_retry)}
+        if(onClick!=null) TextButton(onClick,Modifier.heightIn(min=48.dp)){Label(R.string.common_retry_fetch)}
     }
 }
 @Composable private fun WarningGlyph(error: Boolean) {
+    val color=if(error)MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
     Canvas(Modifier.size(20.dp)) {
-        val color=if(error)Color(0xFFB3261E) else Color(0xFF717975)
         drawCircle(color,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
         drawLine(color,androidx.compose.ui.geometry.Offset(size.width/2,4.dp.toPx()),androidx.compose.ui.geometry.Offset(size.width/2,11.dp.toPx()),2.dp.toPx())
         drawCircle(color,1.dp.toPx(),androidx.compose.ui.geometry.Offset(size.width/2,15.dp.toPx()))
@@ -69,11 +69,15 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
 }
 @Composable fun navTitle(screen: Screen): String = stringResource(when(screen) {
     Screen.Home->R.string.app_name; Screen.Trend->R.string.nav_trends;Screen.History->R.string.nav_history;Screen.Settings->R.string.nav_settings
-    Screen.Setup->R.string.app_name;Screen.Diagnostics->R.string.settings_diag;Screen.Morning->R.string.home_morning_log_cta;Screen.Away->R.string.away_detail_title
-    Screen.Detail->R.string.events_detail;Screen.Connection->R.string.setup_1_title;Screen.HomeLocation->R.string.setup_2_title;Screen.Licenses->R.string.settings_license
+    Screen.Setup->R.string.app_name;Screen.Diagnostics->R.string.settings_section_diagnostics;Screen.Morning->R.string.home_morning_log_cta;Screen.Away->R.string.away_detail_title
+    Screen.Detail->R.string.events_detail;Screen.Connection->R.string.onboarding_connect_title;Screen.HomeLocation->R.string.onboarding_location_title;Screen.Licenses->R.string.settings_licenses
 })
 @Composable fun ClimateRoot(vm: ClimateViewModel) {
-    val state by vm.state.collectAsStateWithLifecycle();val cfg by vm.config.collectAsStateWithLifecycle()
+    val confirmed by vm.state.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val feedbackBusy by vm.feedbackBusy.collectAsStateWithLifecycle()
+    val state=confirmed.copy(busy=confirmed.busy||refreshing||feedbackBusy)
+    val cfg by vm.config.collectAsStateWithLifecycle()
     val screen by vm.screen.collectAsStateWithLifecycle();val localMessage by vm.localMessage.collectAsStateWithLifecycle()
     val healthy by vm.healthy.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
@@ -86,9 +90,9 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
     val onEnabled=canSendManual(state,true,vm.repository.serverNow())
     Scaffold(containerColor=MaterialTheme.colorScheme.background,
         topBar={ Column {
-            TopAppBar(title={Text(navTitle(screen),style=MaterialTheme.typography.headlineSmall)},colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface),navigationIcon={if(!main && screen!=Screen.Setup)IconButton({vm.back()},Modifier.semantics{contentDescription=context.getString(R.string.common_back)}){Glyph(ClimateGlyph.Back)}},
-                actions={if(screen==Screen.Home)IconButton({vm.open(Screen.Morning)},Modifier.semantics{contentDescription=context.getString(R.string.home_morning_log_cta)}){Glyph(ClimateGlyph.Note)};if(screen!=Screen.Setup)IconButton({vm.refresh()},Modifier.semantics{contentDescription=context.getString(R.string.common_retry_fetch)},enabled=!state.busy){Glyph(ClimateGlyph.Refresh)}})
-            if(state.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            TopAppBar(title={AppTitle(screen)},colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface),navigationIcon={if(!main && screen!=Screen.Setup)GlyphButton(R.string.common_back,ClimateGlyph.Back){vm.back()}},
+                actions={if(screen==Screen.Home)GlyphButton(R.string.home_morning_log_cta,ClimateGlyph.Note){vm.open(Screen.Morning)};if(screen!=Screen.Setup)GlyphButton(R.string.common_retry_fetch,ClimateGlyph.Refresh,!state.busy){vm.refresh()}})
+            if(state.busy){val loadingLabel=stringResource(if(screen==Screen.Morning && feedbackBusy)R.string.morning_log_saving else R.string.common_loading);LinearProgressIndicator(Modifier.fillMaxWidth().semantics{contentDescription=loadingLabel})}
         } },bottomBar={if(main)Column {
             NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainer,modifier=Modifier.heightIn(min=80.dp)) {
                 listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Settings).forEach { destination ->
@@ -99,11 +103,11 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
         Column(Modifier.fillMaxSize().padding(padding)) {
             val banner = when {
                 localMessage!=null -> stringResource(localMessage!!)
-                state.authRequired -> stringResource(R.string.diag_token_invalid)
+                state.authRequired -> stringResource(R.string.onboarding_token_invalid)
                 state.uncertainMutation -> stringResource(R.string.common_outcome_unknown)
-                state.errorCode!=null -> errorText(state.errorCode!!)
-                !healthy && cfg.homeConfigured && screen==Screen.Home -> stringResource(R.string.banner_perm_location)
                 !state.connected && cfg.baseUrl.isNotEmpty() -> stringResource(R.string.common_offline_banner,localTime(state.updatedAt))
+                state.errorCode!=null -> errorText(state.errorCode!!)
+                !healthy && cfg.homeConfigured && screen==Screen.Home -> stringResource(R.string.home_presence_background_blocked)
                 else -> null
             }
             if(banner!=null)Box(Modifier.padding(horizontal=20.dp,vertical=8.dp)){Banner(banner,state.errorCode!=null || state.authRequired) {vm.localMessage.value=null;vm.refresh()}}
@@ -128,7 +132,7 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
         }
     }
     if(dialog=="off") AlertDialog(onDismissRequest={dialog=null},title={Label(R.string.off_dialog_title)},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Label(R.string.off_dialog_body);Label(R.string.off_dialog_hint)}},
-        confirmButton={TextButton({dialog=null;vm.command(DesiredAcStatePower.off)}){Label(R.string.home_action_off)}},dismissButton={TextButton({dialog=null}){Label(R.string.action_cancel)}})
+        confirmButton={TextButton({dialog=null;vm.command(DesiredAcStatePower.off)}){Label(R.string.home_action_manual_off)}},dismissButton={TextButton({dialog=null}){Label(R.string.action_cancel)}})
     if(dialog=="pause") ModalBottomSheet(onDismissRequest={dialog=null}) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Label(R.string.pause_sheet_title);Label(R.string.pause_sheet_body)
@@ -143,13 +147,13 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
 }
 
 @Composable fun errorText(code: String) = stringResource(when(code) {
-    "invalid_request"->R.string.error_invalid_request;"unauthorized"->R.string.diag_token_invalid;"version_conflict"->R.string.error_version_conflict
+    "invalid_request"->R.string.error_invalid_request;"unauthorized"->R.string.onboarding_token_invalid;"version_conflict"->R.string.error_version_conflict
     "epoch_mismatch"->R.string.error_epoch_mismatch;"idempotency_conflict"->R.string.error_idempotency_conflict;"command_busy"->R.string.error_command_busy
     "intent_expired"->R.string.error_intent_expired;"presence_required"->R.string.error_presence_required;"rate_limited"->R.string.error_rate_limited
     "dependency_unavailable"->R.string.error_dependency_unavailable;"not_found"->R.string.error_not_found;"automation_not_allowed"->R.string.error_automation_not_allowed
     "push_not_registered"->R.string.error_push_not_registered;else->R.string.connection_failed
 })
-@Composable fun commandText(command: DesiredAcState?) = if(command==null)stringResource(R.string.home_last_command_none) else when {
+@Composable fun commandText(command: DesiredAcState?) = if(command==null)stringResource(R.string.home_last_command_empty) else when {
     command.power==DesiredAcStatePower.off->stringResource(R.string.command_off)
     command.mode==CommonSeason.heat->stringResource(R.string.command_heat,number(command.setpointC))
     else->stringResource(R.string.command_cool,number(command.setpointC))

@@ -29,10 +29,10 @@ import dev.roomclimate.data.*
     val status=state.status;val diag=status?.diagnostics
     if(diag==null)Section(R.string.settings_section_diagnostics){Label(R.string.diag_empty)}
     Section(R.string.diag_group_sensor) {
-        KeyValue(R.string.diag_sensor_fetch,stringResource(R.string.diag_pair,localTime(diag?.lastTickAt),localTime(diag?.lastSensorFetchAt)))
+        KeyValue(R.string.diag_sensor_fetch,stringResource(R.string.pair_values,localTime(diag?.lastTickAt),localTime(diag?.lastSensorFetchAt)))
         KeyValue(R.string.diag_sensor_time,status?.sensor?.measuredAt?.let{localTime(it)} ?: stringResource(R.string.measurement_unknown))
-        KeyValue(R.string.diag_weather_time,stringResource(R.string.diag_pair,localTime(status?.weather?.fetchedAt),localTime(status?.weather?.sourceTime)))
-        KeyValue(R.string.diag_last_command,stringResource(R.string.diag_pair,diag?.lastCommandResult?.name ?: stringResource(R.string.value_unknown),localTime(status?.acKnowledge?.lastCommandAt)))
+        KeyValue(R.string.diag_weather_time,stringResource(R.string.pair_values,localTime(status?.weather?.fetchedAt),localTime(status?.weather?.sourceTime)))
+        KeyValue(R.string.diag_last_command,stringResource(R.string.pair_values,diag?.lastCommandResult?.name ?: stringResource(R.string.value_unknown),localTime(status?.acKnowledge?.lastCommandAt)))
     }
     Section(R.string.diag_group_presence) {
         Text(stringResource(R.string.diag_contact_vs_presence,localTime(status?.presence?.lastDeviceContactAt),localTime(status?.presence?.lastPresenceEvidenceAt)),style=MaterialTheme.typography.bodyMedium)
