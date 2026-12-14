@@ -423,7 +423,7 @@ svg.ic-sm {
   align-items: baseline;
   font-size: 13px;
   color: var(--sub);
-  margin-top: 10px;
+  margin-top: 6px;
 }
 
 .read-head .stale-age {
@@ -486,7 +486,7 @@ svg.ic-sm {
 }
 
 .mini-chart-wrap {
-  margin-top: 26px;
+  margin-top: 20px;
 }
 
 .mini-head {
@@ -514,7 +514,7 @@ svg.ic-sm {
 }
 
 .ctrl-list {
-  margin-top: 26px;
+  margin-top: 18px;
   border-top: 1px solid var(--line);
 }
 
@@ -523,7 +523,7 @@ svg.ic-sm {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 20px 0;
+  padding: 15px 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -567,9 +567,64 @@ svg.ic-sm {
 }
 
 .quiet-foot {
-  margin-top: 12px;
+  margin-top: 8px;
   font-size: 12px;
   color: var(--sub);
+}
+
+.recent-wrap {
+  margin-top: 18px;
+}
+
+.quiet-foot + .recent-wrap {
+  margin-top: 18px;
+}
+
+.recent-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--sub);
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.recent-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.recent-list {
+  border-top: 1px solid var(--line);
+}
+
+.rh-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.rh-row .h-time {
+  padding-top: 0;
+}
+
+.rh-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---- SVG Charts ---- */
@@ -1192,14 +1247,14 @@ function frame(title, sub, opts, bodyHtml) {
 let patternSeq = 0;
 
 function miniSparkline(cfg) {
-  const W = 372, H = cfg.h || 136;
+  const W = 372, H = cfg.h || 124;
   const L = 2, R = 28, T = 8, B = 20;
   const pw = W - L - R, ph = H - T - B;
   const ymin = 18, ymax = 26;
   const X = f => +(L + f * pw).toFixed(1);
   const Y = v => +(T + (ymax - v) / (ymax - ymin) * ph).toFixed(1);
 
-  // Comfort band (supports stepped transition e.g. bedtime 23:30)
+  // Comfort band (supports stepped transition e.g. bedtime 00:00–08:00)
   let bandSvg = '';
   if (cfg.stepAt != null) {
     const xs = X(cfg.stepAt);
@@ -1256,6 +1311,20 @@ const awayPts = makePts(37, f =>
   21.6 + 1.3 * (1 / (1 + Math.exp(-(f - 0.35) * 10))) + 0.12 * Math.sin(f * 9)
 );
 
+function rhItem(time, title, badgeKind, badgeIcon, badgeText) {
+  return `<div class="rh-row">
+    <span class="h-time">${time}</span>
+    <span class="rh-title">${title}</span>
+    <span class="badge ${badgeKind}">${ic(badgeIcon, true)}${badgeText}</span>
+  </div>`;
+}
+
+const defaultRecent = [
+  ['20:31', '暖房 22℃', 'ok', 'check', '送信済'],
+  ['20:00', '見送り', '', 'dash', '見送り'],
+  ['09:05', '外出から1時間', '', 'bell', '通知']
+];
+
 function renderHome(s) {
   const strip = s.strip
     ? `<div class="strip ${s.strip.kind}">${ic(s.strip.icon, true)}<span class="strip-txt">${s.strip.text}</span>${s.strip.act ? `<span class="strip-act">${s.strip.act}</span>` : ''}</div>`
@@ -1272,6 +1341,8 @@ function renderHome(s) {
   const offBtn = s.offline
     ? `<span class="btn btn-disabled">停止（OFF）</span>`
     : `<span class="btn btn-out">停止（OFF）</span>`;
+
+  const recentRows = (s.recent || defaultRecent).map(r => rhItem(...r)).join('');
 
   const body = `
     <div class="read-head">
@@ -1315,6 +1386,16 @@ function renderHome(s) {
     </div>
 
     ${s.foot ? `<div class="quiet-foot">${s.foot}</div>` : ''}
+
+    <div class="recent-wrap">
+      <div class="recent-head">
+        <span>直近の履歴</span>
+        <span class="recent-link">履歴をすべて見る${ic('chev', true)}</span>
+      </div>
+      <div class="recent-list">
+        ${recentRows}
+      </div>
+    </div>
   `;
 
   return frame(s.title, s.sub, {
@@ -1362,15 +1443,20 @@ const homeFrames = [
     out: '2.3',
     bandLabel: '就寝帯 20–23℃',
     spark: {
-      lo: 20, hi1: 24, hi2: 23, stepAt: 0.69,
+      lo: 20, hi1: 24, hi2: 23, stepAt: 0.78,
       points: sleepPts,
-      ticks: [[0, '19:20'], [0.69, '23:30'], [1, '01:20']]
+      ticks: [[0, '19:20'], [0.78, '00:00'], [1, '01:20']]
     },
-    autoMain: '7:30まで有効',
+    autoMain: '9:00まで有効',
     autoNote: '就寝',
-    presence: '在宅 23:10確認',
+    presence: '在宅 23:40確認',
     lastCmd: '暖房 23℃',
-    lastAt: '0:42'
+    lastAt: '0:42',
+    recent: [
+      ['00:42', '暖房 23℃', 'ok', 'check', '送信済'],
+      ['00:00', '見送り', '', 'dash', '見送り'],
+      ['23:48', '暖房 23℃', 'warn', 'q', '未確認']
+    ]
   }),
   renderHome({
     ...baseHome,
@@ -1381,11 +1467,20 @@ const homeFrames = [
     temp: '22.9',
     hum: '44',
     out: '4.0',
-    spark: { lo: 20, hi: 24, points: awayPts, ticks: [[0, '03:15'], [0.5, '06:15'], [1, '09:12']] },
-    autoMain: '休止中',
+    spark: {
+      lo: 20, hi1: 23, hi2: 24, stepAt: 0.80,
+      points: awayPts,
+      ticks: [[0, '03:12'], [0.80, '08:00'], [1, '09:12']]
+    },
+    autoMain: '外出中',
     presence: '外出 8:05確認',
     lastCmd: '暖房 23℃',
-    lastAt: '7:42'
+    lastAt: '7:42',
+    recent: [
+      ['09:05', '外出から1時間', '', 'bell', '通知'],
+      ['07:42', '暖房 23℃', 'ok', 'check', '送信済'],
+      ['23:48', '暖房 23℃', 'warn', 'q', '未確認']
+    ]
   }),
   renderHome({
     ...baseHome,
@@ -1393,7 +1488,7 @@ const homeFrames = [
     sub: 'エアコンの停止（OFF）とは独立',
     paused: true,
     autoMain: '一時停止中',
-    autoNote: '7:00まで',
+    autoNote: '8:00まで',
     presence: '在宅 20:58確認'
   }),
   renderHome({
@@ -1427,7 +1522,12 @@ const homeFrames = [
       ticks: [[0, '15:15'], [0.5, '18:15'], [1, '21:14']]
     },
     autoMain: '見送り中',
-    presence: '在宅 20:58確認 · 許可 22:58まで'
+    presence: '在宅 20:58確認 · 許可 22:58まで',
+    recent: [
+      ['21:10', '見送り', '', 'dash', '見送り'],
+      ['20:31', '暖房 22℃', 'ok', 'check', '送信済'],
+      ['20:00', '見送り', '', 'dash', '見送り']
+    ]
   })
 ];
 
@@ -1447,16 +1547,18 @@ function trendChart(o) {
       </pattern>
     </defs>`;
 
-  if (o.bandPath) {
-    // 21:00 -> 21:00 (24h): 23:30 is f=2.5/24=0.104, 06:30 is f=9.5/24=0.396
-    const x1 = X(0.104), x2 = X(0.396);
-    s += `<path d="M${X(0)} ${Y(20)}V${Y(24)}H${x1}V${Y(23)}H${x2}V${Y(24)}H${X(1)}V${Y(20)}Z" fill="var(--band-fill)"/>`;
-  }
-
   o.yt.forEach(v => {
     s += `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--line)" stroke-width="1"/>
       <text x="${L - 6}" y="${Y(v) + 3.5}" text-anchor="end">${v}</text>`;
   });
+
+  if (o.bandPath) {
+    // 21:00 -> 21:00 (24h): bedtime 00:00–08:00 is f = 3/24 (0.125) .. 11/24 (0.4583)
+    const x1 = X(3 / 24), x2 = X(11 / 24);
+    s += `<path d="M${X(0)} ${Y(20)}V${Y(24)}H${x1}V${Y(23)}H${x2}V${Y(24)}H${X(1)}V${Y(20)}Z" fill="var(--band-fill)"/>
+      <path d="M${X(0)} ${Y(24)}H${x1}V${Y(23)}H${x2}V${Y(24)}H${X(1)}" fill="none" stroke="var(--band-stroke)" stroke-width="1" stroke-dasharray="3 3"/>
+      <path d="M${X(0)} ${Y(20)}H${X(1)}" fill="none" stroke="var(--band-stroke)" stroke-width="1" stroke-dasharray="3 3"/>`;
+  }
 
   (o.refs || []).forEach(v => {
     s += `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--outline)" stroke-opacity="0.4" stroke-dasharray="3 3"/>`;
@@ -1523,10 +1625,10 @@ const trendsBody = `
       <span class="t-range">18.4–22.6℃</span>
     </div>
     ${trendChart({
-      h: 194, ymin: 16, ymax: 26, yt: [16, 20, 24],
+      h: 194, ymin: 18, ymax: 26, yt: [18, 22, 26],
       color: 'var(--accent)', data: in24, bandPath: true,
       gaps: gap24, gapLabel: true,
-      marks: [0.14, 0.44, 0.88, 0.96],
+      marks: [0.12, 0.45, 0.88, 0.98],
       aria: '24時間の室温推移。欠測区間は線を切断。'
     })}
   </section>
@@ -1586,7 +1688,7 @@ const historyBody = `
   ${hItem('20:31', '暖房 22℃', '室温 19.6℃、下限を下回ったため', 'ok', 'check', '送信済')}
   ${hItem('20:00', '見送り', '快適帯（20–24℃）の中で安定', '', 'dash', '見送り')}
   ${hItem('09:05', '外出から1時間', '消し忘れの確認通知を表示', '', 'bell', '通知')}
-  ${hItem('07:42', '暖房 23℃', '室温 19.8℃、起床後の保温', 'ok', 'check', '送信済')}
+  ${hItem('07:42', '暖房 23℃', '室温 19.8℃、起床前の保温', 'ok', 'check', '送信済')}
 
   <div class="day-hd">昨日 · 12月14日</div>
   ${hItem('23:48', '暖房 23℃', '応答なし · 同じ指示は再送せず', 'warn', 'q', '未確認')}
@@ -1608,7 +1710,7 @@ const settingsBody = `
   <div>
     ${sRow('動作モード', chevVal('自動'))}
     ${sRow('季節と日中の快適帯', chevVal('暖房 · 20–24℃'))}
-    ${sRow('就寝時間と快適帯', chevVal('23:30–6:30 · 20–23℃'))}
+    ${sRow('就寝時間と快適帯', chevVal('00:00–08:00 · 20–23℃'))}
   </div>
 
   <div class="s-group-hd">在宅と通知</div>
@@ -1757,11 +1859,11 @@ const setup2Body = `
   <div class="time-pair">
     <div>
       <span class="field-label">就寝</span>
-      <div class="field-box"><span>23:30</span></div>
+      <div class="field-box"><span>00:00</span></div>
     </div>
     <div>
       <span class="field-label">起床</span>
-      <div class="field-box"><span>06:30</span></div>
+      <div class="field-box"><span>08:00</span></div>
     </div>
   </div>
 
@@ -1804,9 +1906,9 @@ const diagBody = `
   ${kv('outcome_unknown (24h)', '1')}
 
   <div class="d-hd">在宅・lease・通知</div>
-  ${kv('lastPresenceEvidenceAt', '23:10:42 fresh_location')}
+  ${kv('lastPresenceEvidenceAt', '23:40:42 fresh_location')}
   ${kv('lastDeviceContactAt', '01:04:30')}
-  ${kv('sleepPresenceLease', 'active until 07:30')}
+  ${kv('sleepPresenceLease', 'active until 09:00')}
   ${kv('installEpoch / seq', 'e-07 / 5123 (outbox:0)')}
   ${kv('pushHealth / fid', 'ok / …a91f')}
 
