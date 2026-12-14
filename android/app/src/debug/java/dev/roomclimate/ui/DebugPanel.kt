@@ -13,5 +13,5 @@ import kotlinx.coroutines.launch
     }
     if(confirm!=null)androidx.compose.material3.AlertDialog(onDismissRequest={confirm=null},title={Label(R.string.debug_title)},text={Label(R.string.debug_warning)},confirmButton={
         androidx.compose.material3.TextButton({val presence=confirm!!;confirm=null;vm.graph.scope.launch{vm.graph.presence.record(if(presence==CommonPresence.leaving)PresenceReducer.leave(vm.graph.clock.elapsedMs()) else LocalPresence(presence),"manual")}}){Label(R.string.debug_inject)}
-    },dismissButton={androidx.compose.material3.TextButton({confirm=null}){Label(R.string.action_cancel)}})
+    },dismissButton={androidx.compose.material3.TextButton({confirm=null}){Label(R.string.common_cancel)}})
 }

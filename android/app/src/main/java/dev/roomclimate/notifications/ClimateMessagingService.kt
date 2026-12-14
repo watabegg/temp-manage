@@ -22,7 +22,7 @@ object ClimateNotifications {
     const val CHANNEL="climate_alerts"
     fun createChannel(context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL,context.getString(R.string.notification_channel_name),NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL,context.getString(R.string.notif_channel_name),NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description=context.getString(R.string.notification_channel_description)
                 lockscreenVisibility=Notification.VISIBILITY_PRIVATE
             })
@@ -45,7 +45,7 @@ object ClimateNotifications {
             .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pending=PendingIntent.getActivity(context,tag.hashCode(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification=NotificationCompat.Builder(context,CHANNEL).setSmallIcon(R.drawable.ic_climate)
-            .setContentTitle(context.getString(R.string.notification_title)).setContentText(body)
+            .setContentTitle(context.getString(if(episodeId!=null)R.string.notif_away_title else R.string.notification_title)).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(pending)
             .setAutoCancel(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setTimeoutAfter(ttl.coerceAtMost(1_800_000)).build()
@@ -73,7 +73,7 @@ class ClimateMessagingService: FirebaseMessagingService() {
             if(expires<=Instant.now())return@launch
             if(ClimateNotifications.permitted(applicationContext)) {
                 ClimateNotifications.display(applicationContext,id,message.data["awayEpisodeId"],expires,
-                    message.notification?.body ?: getString(R.string.notif_away_unknown))
+                    message.notification?.body ?: getString(R.string.notif_away_body_no_cmd))
                 graph.db.dao().cache(CacheRow("notification:$id","displayed",utc(Instant.now())))
             }
         }

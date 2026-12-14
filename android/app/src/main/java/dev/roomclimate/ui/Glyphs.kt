@@ -18,6 +18,7 @@ enum class ClimateGlyph(val path: String) {
     Temperature("M9 13.1V5a3 3 0 1 1 6 0v8.1a5 5 0 1 1-6 0M12 9v8M18 6h2m-2 4h2"),
     Humidity("M12 2C9.5 6.6 4.7 10.3 4.7 14.4a7.3 7.3 0 1 0 14.6 0C19.3 10.3 14.5 6.6 12 2Z"),
     Cloud("M6 19a5 5 0 0 1-.6-9.96 7 7 0 0 1 13.48 1.61A4.2 4.2 0 0 1 18 19Z"),
+    More("M12 4v1M12 11v1M12 18v1"),
     Next("m9 6 6 6-6 6"),Back("m11 5-7 7 7 7M4 12h16"),
     Refresh("M20 5v5h-5M4 19v-5h5M20 10a8.3 8.3 0 0 0-15-3M4 14a8.3 8.3 0 0 0 15 3"),
     Note("M5 3h11a2 2 0 0 1 2 2v4M5 3a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h5M8 8h6m-6 4h3m1 9 3.1-.7 6.7-6.7-2.7-2.7-6.6 6.7Z"),
@@ -37,18 +38,8 @@ enum class ClimateGlyph(val path: String) {
     IconButton(onClick,Modifier.semantics{contentDescription=label},enabled=enabled){Glyph(glyph)}
 }
 
-@Composable fun ClimateLogo() {
-    val main=androidx.compose.material3.MaterialTheme.colorScheme.primary
-    val sun=androidx.compose.material3.MaterialTheme.colorScheme.tertiary
-    val path=PathParser().parsePathString("M3 17h18a5 5 0 1 0-1-9.9M5 22h19a4 4 0 0 1-1 7.9M9 27h7").toPath()
-    Canvas(Modifier.size(28.dp)) {scale(size.width/32f,size.height/32f,pivot=androidx.compose.ui.geometry.Offset.Zero){
-        drawArc(sun,180f,180f,true,androidx.compose.ui.geometry.Offset(4f,6f),androidx.compose.ui.geometry.Size(14f,14f))
-        drawPath(path,main,style=Stroke(3.1f,cap=androidx.compose.ui.graphics.StrokeCap.Round))
-    }}
-}
 @Composable fun AppTitle(screen: Screen) {
     androidx.compose.foundation.layout.Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-        if(screen==Screen.Home)ClimateLogo()
         androidx.compose.material3.Text(navTitle(screen),style=androidx.compose.material3.MaterialTheme.typography.headlineSmall)
     }
 }
