@@ -1,0 +1,429 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "series",
+  "$defs": {
+    "Query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "to": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "resolution": {
+          "type": "string",
+          "enum": [
+            "1m",
+            "15m",
+            "1h"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "resolution"
+      ],
+      "description": "from inclusive/to exclusive。最大7日かつ1000点、長期間は粗いresolutionを選ぶ。"
+    },
+    "Bucket": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "temperatureC": {
+          "$ref": "series.json#/$defs/TemperatureAggregate"
+        },
+        "relativeHumidityPct": {
+          "$ref": "series.json#/$defs/HumidityAggregate"
+        },
+        "outdoorTemperatureC": {
+          "$ref": "series.json#/$defs/OutdoorAggregate"
+        }
+      },
+      "required": [
+        "at",
+        "temperatureC",
+        "relativeHumidityPct",
+        "outdoorTemperatureC"
+      ]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "from": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "to": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "resolution": {
+          "type": "string",
+          "enum": [
+            "1m",
+            "15m",
+            "1h"
+          ]
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "series.json#/$defs/Bucket"
+          },
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "requestId",
+        "from",
+        "to",
+        "resolution",
+        "points"
+      ]
+    },
+    "TemperatureAggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 60
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 60
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "avg": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 60
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "gap": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "avg",
+        "count",
+        "gap"
+      ],
+      "description": "count=0はmin/max/avg=null,gap=true。一部欠測もgap=true。単位は親の指標名に従う。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "count": {
+                "const": 0
+              }
+            },
+            "required": [
+              "count"
+            ]
+          },
+          "then": {
+            "properties": {
+              "min": {
+                "type": "null"
+              },
+              "max": {
+                "type": "null"
+              },
+              "avg": {
+                "type": "null"
+              },
+              "gap": {
+                "const": true
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "avg",
+              "gap"
+            ]
+          },
+          "else": {
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "avg": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "avg"
+            ]
+          }
+        }
+      ]
+    },
+    "OutdoorAggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 60
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 60
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "avg": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 60
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "gap": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "avg",
+        "count",
+        "gap"
+      ],
+      "description": "count=0はmin/max/avg=null,gap=true。一部欠測もgap=true。単位は親の指標名に従う。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "count": {
+                "const": 0
+              }
+            },
+            "required": [
+              "count"
+            ]
+          },
+          "then": {
+            "properties": {
+              "min": {
+                "type": "null"
+              },
+              "max": {
+                "type": "null"
+              },
+              "avg": {
+                "type": "null"
+              },
+              "gap": {
+                "const": true
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "avg",
+              "gap"
+            ]
+          },
+          "else": {
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "avg": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "avg"
+            ]
+          }
+        }
+      ]
+    },
+    "HumidityAggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "avg": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "gap": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "avg",
+        "count",
+        "gap"
+      ],
+      "description": "count=0はmin/max/avg=null,gap=true。一部欠測もgap=true。単位は親の指標名に従う。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "count": {
+                "const": 0
+              }
+            },
+            "required": [
+              "count"
+            ]
+          },
+          "then": {
+            "properties": {
+              "min": {
+                "type": "null"
+              },
+              "max": {
+                "type": "null"
+              },
+              "avg": {
+                "type": "null"
+              },
+              "gap": {
+                "const": true
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "avg",
+              "gap"
+            ]
+          },
+          "else": {
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "avg": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "avg"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

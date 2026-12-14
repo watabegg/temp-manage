@@ -1,0 +1,56 @@
+{
+  "operationId": "syncPresence",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_fixture",
+      "snapshot": {
+        "observation": null,
+        "permissionsHealthy": true,
+        "pendingHistoryCount": 0
+      },
+      "history": []
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "controlRevision": 4,
+      "appliedSnapshotEventId": null,
+      "recordedEventIds": [],
+      "ignoredEventIds": [],
+      "presence": {
+        "observedState": "home",
+        "lastEvidence": {
+          "eventId": "evt_home",
+          "installEpoch": "epoch_fixture",
+          "sequence": 3,
+          "presence": "home",
+          "source": "fresh_location",
+          "observedAt": "2026-12-14T23:59:00Z",
+          "observationAgeMs": 60000,
+          "permissionsHealthy": true,
+          "receivedAt": "2026-12-15T00:00:00Z"
+        },
+        "lastPresenceEvidenceAt": "2026-12-15T00:00:00Z",
+        "lastDeviceContactAt": "2026-12-15T00:00:00Z"
+      },
+      "automationPermission": {
+        "allowed": true,
+        "basis": "normal",
+        "expiresAt": "2026-12-15T01:59:00Z",
+        "evidenceEventId": "evt_home"
+      }
+    }
+  },
+  "responseValid": true
+}

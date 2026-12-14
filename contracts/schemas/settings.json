@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "settings",
+  "$defs": {
+    "Values": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "season": {
+          "$ref": "common.json#/$defs/Season"
+        },
+        "comfortBands": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "heat": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "day": {
+                  "$ref": "settings.json#/$defs/Band"
+                },
+                "sleep": {
+                  "$ref": "settings.json#/$defs/Band"
+                }
+              },
+              "required": [
+                "day",
+                "sleep"
+              ]
+            },
+            "cool": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "day": {
+                  "$ref": "settings.json#/$defs/Band"
+                },
+                "sleep": {
+                  "$ref": "settings.json#/$defs/Band"
+                }
+              },
+              "required": [
+                "day",
+                "sleep"
+              ]
+            }
+          },
+          "required": [
+            "heat",
+            "cool"
+          ]
+        },
+        "sleep": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "$ref": "common.json#/$defs/LocalTime"
+            },
+            "end": {
+              "$ref": "common.json#/$defs/LocalTime"
+            },
+            "allowPresenceExtension": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "allowPresenceExtension"
+          ],
+          "description": "Asia/Tokyo。日跨ぎ可、同時刻は禁止。"
+        },
+        "remindWhenUnknown": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "season",
+        "comfortBands",
+        "sleep",
+        "remindWhenUnknown"
+      ],
+      "description": "正確な自宅座標とGeofence半径は端末設定に保存しAPIへ送らない。制御の暫定定数・API秘密値はここへ追加しない。"
+    },
+    "Band": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "minC": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 35
+        },
+        "maxC": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 35
+        }
+      },
+      "required": [
+        "minC",
+        "maxC"
+      ],
+      "description": "minC < maxCをサーバーで検証。"
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "controlRevision": {
+          "$ref": "common.json#/$defs/Counter"
+        },
+        "settings": {
+          "$ref": "settings.json#/$defs/Values"
+        }
+      },
+      "required": [
+        "requestId",
+        "version",
+        "controlRevision",
+        "settings"
+      ]
+    },
+    "UpdateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "clientCreatedAt": {
+          "$ref": "common.json#/$defs/IntentTime"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "settings": {
+          "$ref": "settings.json#/$defs/Values"
+        }
+      },
+      "required": [
+        "requestId",
+        "clientCreatedAt",
+        "expectedVersion",
+        "settings"
+      ],
+      "description": "全置換。expectedVersion一致時のみ更新しversionとcontrolRevisionを増やす。同requestIdは同結果、異payloadは409。受付済み照会を30秒期限より先に処理する。"
+    }
+  }
+}

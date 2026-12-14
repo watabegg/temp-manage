@@ -1,0 +1,53 @@
+{
+  "operationId": "getSeries",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {
+      "from": "2026-12-15T00:00:00Z",
+      "to": "2026-12-15T01:00:00Z",
+      "resolution": "1h"
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "from": "2026-12-15T00:00:00Z",
+      "to": "2026-12-15T01:00:00Z",
+      "resolution": "1h",
+      "points": [
+        {
+          "at": "2026-12-15T00:00:00Z",
+          "temperatureC": {
+            "min": 20.1,
+            "max": 20.1,
+            "avg": 20.1,
+            "count": 1,
+            "gap": false
+          },
+          "relativeHumidityPct": {
+            "min": 45,
+            "max": 45,
+            "avg": 45,
+            "count": 1,
+            "gap": false
+          },
+          "outdoorTemperatureC": {
+            "min": null,
+            "max": null,
+            "avg": 0,
+            "count": 0,
+            "gap": true
+          }
+        }
+      ]
+    }
+  },
+  "responseValid": false
+}

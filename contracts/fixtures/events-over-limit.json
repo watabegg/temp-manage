@@ -1,0 +1,25 @@
+{
+  "operationId": "getEvents",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {
+      "limit": 101
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 400,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "invalid_request",
+      "messageJa": "入力を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

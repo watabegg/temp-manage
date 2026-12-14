@@ -1,0 +1,25 @@
+{
+  "operationId": "getCommand",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {
+      "commandId": "missing"
+    },
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 404,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "not_found",
+      "messageJa": "最新状態を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

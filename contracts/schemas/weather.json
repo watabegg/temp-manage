@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "weather",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "fetchedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "sourceTime": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "temperatureC": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 60
+    },
+    "relativeHumidityPct": {
+      "$ref": "common.json#/$defs/HumidityPct"
+    },
+    "forecast": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "$ref": "common.json#/$defs/Timestamp"
+          },
+          "temperatureC": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "at",
+          "temperatureC"
+        ]
+      },
+      "maxItems": 24
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "open_meteo_model"
+      ]
+    }
+  },
+  "required": [
+    "fetchedAt",
+    "sourceTime",
+    "temperatureC",
+    "relativeHumidityPct",
+    "forecast",
+    "source"
+  ],
+  "description": "外気は気象モデル推定。forecastは最大24点、取得時刻とモデル時刻を区別する。"
+}

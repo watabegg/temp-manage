@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "common",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$",
+      "minLength": 20,
+      "maxLength": 24,
+      "description": "UTC RFC3339。Z固定、ミリ秒まで。オフセット表記・うるう秒は受け付けない。"
+    },
+    "LocalTime": {
+      "type": "string",
+      "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+      "minLength": 5,
+      "maxLength": 5,
+      "description": "Asia/Tokyo の日内スケジュール。UTCの瞬間ではない。"
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "minLength": 10,
+      "maxLength": 10
+    },
+    "Counter": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "Mode": {
+      "type": "string",
+      "enum": [
+        "monitor",
+        "shadow",
+        "auto"
+      ]
+    },
+    "Presence": {
+      "type": "string",
+      "enum": [
+        "home",
+        "leaving",
+        "away",
+        "unknown"
+      ]
+    },
+    "CommandResult": {
+      "type": "string",
+      "enum": [
+        "prepared",
+        "issuing",
+        "api_accepted",
+        "failed_definite",
+        "outcome_unknown",
+        "cancelled"
+      ]
+    },
+    "Season": {
+      "type": "string",
+      "enum": [
+        "heat",
+        "cool"
+      ]
+    },
+    "TemperatureC": {
+      "type": "number",
+      "minimum": -50,
+      "maximum": 60
+    },
+    "HumidityPct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "Cursor": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "Health": {
+      "type": "string",
+      "enum": [
+        "healthy",
+        "degraded",
+        "unavailable",
+        "unknown"
+      ]
+    },
+    "RequestId": {
+      "$ref": "common.json#/$defs/Id"
+    },
+    "IntentTime": {
+      "$ref": "common.json#/$defs/Timestamp",
+      "description": "status.serverTime取得時の端末monotonic時刻を基点に補正した作成時刻。送信や再試行で更新しない。新規受付は作成から30秒以内。"
+    },
+    "ReasonCode": {
+      "type": "string",
+      "enum": [
+        "comfort_risk",
+        "energy_opportunity",
+        "stable",
+        "insufficient_data"
+      ]
+    },
+    "SensorQuality": {
+      "type": "string",
+      "enum": [
+        "provider_timestamp",
+        "timestamp_unknown",
+        "invalid"
+      ]
+    }
+  }
+}

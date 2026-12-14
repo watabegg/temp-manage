@@ -1,0 +1,113 @@
+{
+  "operationId": "getStatus",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "serverTime": "2026-12-15T00:00:00Z",
+      "controlRevision": 2,
+      "settingsVersion": 1,
+      "sensor": {
+        "id": "sensor_1",
+        "fetchedAt": "2026-12-15T00:00:00Z",
+        "providerEventAt": null,
+        "measuredAt": null,
+        "temperatureC": 20.1,
+        "relativeHumidityPct": 45,
+        "batteryPct": null,
+        "quality": "timestamp_unknown"
+      },
+      "weather": {
+        "fetchedAt": "2026-12-15T00:00:00Z",
+        "sourceTime": "2026-12-15T00:00:00Z",
+        "temperatureC": 8,
+        "relativeHumidityPct": 70,
+        "forecast": [
+          {
+            "at": "2026-12-15T01:00:00Z",
+            "temperatureC": 9
+          }
+        ],
+        "source": "open_meteo_model"
+      },
+      "presence": {
+        "observedState": "home",
+        "lastEvidence": {
+          "eventId": "evt_home",
+          "installEpoch": "epoch_fixture",
+          "sequence": 3,
+          "presence": "home",
+          "source": "fresh_location",
+          "observedAt": "2026-12-14T23:59:00Z",
+          "observationAgeMs": 60000,
+          "permissionsHealthy": true,
+          "receivedAt": "2026-12-15T00:00:00Z"
+        },
+        "lastPresenceEvidenceAt": "2026-12-15T00:00:00Z",
+        "lastDeviceContactAt": "2026-12-15T00:00:00Z"
+      },
+      "automationPermission": {
+        "allowed": true,
+        "basis": "normal",
+        "expiresAt": "2026-12-15T01:59:00Z",
+        "evidenceEventId": "evt_home"
+      },
+      "control": {
+        "mode": "shadow",
+        "actuationArmed": false,
+        "paused": false,
+        "pausedUntil": null
+      },
+      "acKnowledge": {
+        "lastCommand": {
+          "power": "on",
+          "mode": "heat",
+          "setpointC": 22,
+          "fan": "auto"
+        },
+        "lastCommandAt": "2026-12-15T00:00:00Z",
+        "lastCommandResult": "api_accepted",
+        "estimatedPower": "likely_on",
+        "estimateEvidence": [
+          "最後のAPI受付はON。純正リモコン操作は未観測。"
+        ],
+        "actualPower": "unknown"
+      },
+      "diagnostics": {
+        "lastTickAt": "2026-12-15T00:00:00Z",
+        "lastSensorFetchAt": "2026-12-15T00:00:00Z",
+        "sensorTimestampQuality": "timestamp_unknown",
+        "lastWeatherAt": "2026-12-15T00:00:00Z",
+        "lastDecisionAt": "2026-12-15T00:00:00Z",
+        "providerHealth": {
+          "openai": "healthy",
+          "workersAi": "unknown",
+          "rules": "healthy"
+        },
+        "lastCommandResult": "api_accepted",
+        "lastPresenceEvidenceAt": "2026-12-15T00:00:00Z",
+        "pushHealth": "healthy",
+        "dailyAttempts": {
+          "dateUtc": "2026-12-15",
+          "decisionCycles": 1,
+          "openai": 1,
+          "workersAi": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        },
+        "releaseId": "fixture-release"
+      }
+    }
+  },
+  "responseValid": true
+}

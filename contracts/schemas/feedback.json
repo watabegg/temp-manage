@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "feedback",
+  "$defs": {
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "rating": {
+          "type": "string",
+          "enum": [
+            "hot",
+            "comfortable",
+            "cold"
+          ]
+        },
+        "observedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "requestId",
+        "rating",
+        "observedAt"
+      ],
+      "description": "note省略は未入力、空文字は明示的な空欄。nullは不可。"
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "feedbackId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "recordedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "requestId",
+        "feedbackId",
+        "recordedAt"
+      ]
+    }
+  }
+}

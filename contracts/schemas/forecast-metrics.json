@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "forecast-metrics",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "horizonMinutes": {
+      "type": "integer",
+      "enum": [
+        15,
+        30,
+        60,
+        120
+      ],
+      "minimum": 15,
+      "maximum": 120
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "trend_continuation",
+        "off_response"
+      ]
+    },
+    "windowFrom": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "windowTo": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "interventionClass": {
+      "type": "string",
+      "enum": [
+        "intervened",
+        "unintervened"
+      ]
+    },
+    "sampleCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000
+    },
+    "baselineMaeC": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 110
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "modelMaeC": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 110
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "errorP90C": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 110
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "calibrationVersion": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/Id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "horizonMinutes",
+    "kind",
+    "windowFrom",
+    "windowTo",
+    "interventionClass",
+    "sampleCount",
+    "baselineMaeC",
+    "modelMaeC",
+    "errorP90C",
+    "calibrationVersion"
+  ]
+}

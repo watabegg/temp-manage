@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "forecast",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/Id"
+    },
+    "issuedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "dueAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "horizonMinutes": {
+      "type": "integer",
+      "enum": [
+        15,
+        30,
+        60,
+        120
+      ],
+      "minimum": 15,
+      "maximum": 120
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "trend_continuation",
+        "off_response"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "insufficient",
+        "heuristic",
+        "calibrated"
+      ]
+    },
+    "temperatureC": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/TemperatureC"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "intervalC": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minC": {
+              "$ref": "common.json#/$defs/TemperatureC"
+            },
+            "maxC": {
+              "$ref": "common.json#/$defs/TemperatureC"
+            }
+          },
+          "required": [
+            "minC",
+            "maxC"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "commandGeneration": {
+      "$ref": "common.json#/$defs/Counter"
+    },
+    "controlRevision": {
+      "$ref": "common.json#/$defs/Counter"
+    },
+    "intervened": {
+      "type": "boolean"
+    },
+    "evaluatedAt": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "issuedAt",
+    "dueAt",
+    "horizonMinutes",
+    "kind",
+    "status",
+    "temperatureC",
+    "intervalC",
+    "commandGeneration",
+    "controlRevision",
+    "intervened",
+    "evaluatedAt"
+  ],
+  "description": "intervalCはcalibratedのみ非null可。insufficientはtemperatureC=null。予測時点の世代と介入を保持し、誤差評価へ未来情報を混ぜない。",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "insufficient",
+              "heuristic"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "intervalC": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "intervalC"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "insufficient"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "temperatureC": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "temperatureC"
+        ]
+      },
+      "else": {
+        "properties": {
+          "temperatureC": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "temperatureC"
+        ]
+      }
+    }
+  ]
+}

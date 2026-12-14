@@ -1,0 +1,74 @@
+{
+  "operationId": "getStatus",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "serverTime": "2026-12-15T00:00:00Z",
+      "controlRevision": 2,
+      "settingsVersion": 1,
+      "weather": null,
+      "presence": {
+        "observedState": "unknown",
+        "lastEvidence": null,
+        "lastPresenceEvidenceAt": null,
+        "lastDeviceContactAt": "2026-12-15T00:00:00Z"
+      },
+      "automationPermission": {
+        "allowed": false,
+        "basis": null,
+        "expiresAt": null,
+        "evidenceEventId": null
+      },
+      "control": {
+        "mode": "shadow",
+        "actuationArmed": false,
+        "paused": false,
+        "pausedUntil": null
+      },
+      "acKnowledge": {
+        "lastCommand": null,
+        "lastCommandAt": null,
+        "lastCommandResult": null,
+        "estimatedPower": "unknown",
+        "estimateEvidence": [],
+        "actualPower": "unknown"
+      },
+      "diagnostics": {
+        "lastTickAt": null,
+        "lastSensorFetchAt": null,
+        "sensorTimestampQuality": null,
+        "lastWeatherAt": null,
+        "lastDecisionAt": null,
+        "providerHealth": {
+          "openai": "healthy",
+          "workersAi": "unknown",
+          "rules": "healthy"
+        },
+        "lastCommandResult": null,
+        "lastPresenceEvidenceAt": null,
+        "pushHealth": "healthy",
+        "dailyAttempts": {
+          "dateUtc": "2026-12-15",
+          "decisionCycles": 1,
+          "openai": 1,
+          "workersAi": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        },
+        "releaseId": "fixture-release"
+      }
+    }
+  },
+  "responseValid": false
+}

@@ -1,0 +1,75 @@
+{
+  "operationId": "getEvents",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {
+      "limit": 50
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "items": [
+        {
+          "type": "decision",
+          "data": {
+            "decisionId": "decision_1",
+            "at": "2026-12-15T00:00:00Z",
+            "provider": "rules",
+            "reasonCode": "stable",
+            "reasonJa": "許容帯内のため現在の指示を維持します。",
+            "action": "hold",
+            "controlRevision": 2
+          }
+        },
+        {
+          "type": "command",
+          "data": {
+            "requestId": "req_fixture",
+            "commandId": "cmd_1",
+            "result": "api_accepted",
+            "messageJa": "暖房22℃の指示を送信しました。実際の運転状態は確認できません。",
+            "source": "manual",
+            "desiredState": {
+              "power": "on",
+              "mode": "heat",
+              "setpointC": 22,
+              "fan": "auto"
+            },
+            "decisionId": null,
+            "intentExpiresAt": "2026-12-15T00:00:30Z",
+            "preparedAt": "2026-12-15T00:00:00Z",
+            "dispatchedAt": "2026-12-15T00:00:00Z",
+            "completedAt": "2026-12-15T00:00:00Z",
+            "errorCode": null,
+            "controlRevision": 2,
+            "commandGeneration": 1
+          }
+        },
+        {
+          "type": "notification",
+          "data": {
+            "notificationId": "notification_1",
+            "awayEpisodeId": "away_1",
+            "kind": "away_reminder",
+            "status": "accepted",
+            "messageJa": "外出から1時間です。空調の消し忘れをご確認ください。",
+            "createdAt": "2026-12-15T00:00:00Z",
+            "sentAt": "2026-12-15T00:00:00Z",
+            "ackAt": null,
+            "expiresAt": "2026-12-15T00:30:00Z"
+          }
+        }
+      ],
+      "nextCursor": "cursor_page2"
+    }
+  },
+  "responseValid": true
+}

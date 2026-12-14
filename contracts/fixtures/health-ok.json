@@ -1,0 +1,18 @@
+{
+  "operationId": "getHealth",
+  "request": {
+    "headers": {},
+    "path": {},
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "status": "ok"
+    }
+  },
+  "responseValid": true
+}

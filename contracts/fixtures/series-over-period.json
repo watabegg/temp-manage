@@ -1,0 +1,27 @@
+{
+  "operationId": "getSeries",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {
+      "from": "2026-12-15T00:00:00Z",
+      "to": "2026-12-23T00:00:00Z",
+      "resolution": "1h"
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 400,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "invalid_request",
+      "messageJa": "取得期間を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

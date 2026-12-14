@@ -1,0 +1,35 @@
+{
+  "operationId": "createCommand",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Idempotency-Key": "key_fixture",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_fixture",
+      "clientCreatedAt": "2026-12-14T23:59:00Z",
+      "desiredState": {
+        "power": "on",
+        "mode": "heat",
+        "setpointC": 22,
+        "fan": "auto"
+      }
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 409,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "intent_expired",
+      "messageJa": "操作の有効期限が切れました。最新状態を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

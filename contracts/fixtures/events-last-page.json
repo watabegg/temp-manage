@@ -1,0 +1,25 @@
+{
+  "operationId": "getEvents",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {
+      "limit": 50,
+      "cursor": "cursor_page2"
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "items": [],
+      "nextCursor": null
+    }
+  },
+  "responseValid": true
+}

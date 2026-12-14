@@ -1,0 +1,30 @@
+{
+  "operationId": "createFeedback",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "requestId": "req_fixture",
+      "rating": "comfortable",
+      "observedAt": "2026-12-15T00:00:00Z",
+      "note": null
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 400,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "invalid_request",
+      "messageJa": "入力を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

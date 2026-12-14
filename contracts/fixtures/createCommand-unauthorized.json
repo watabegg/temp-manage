@@ -1,0 +1,35 @@
+{
+  "operationId": "createCommand",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_fixture",
+      "clientCreatedAt": "2026-12-15T00:00:00Z",
+      "desiredState": {
+        "power": "on",
+        "mode": "heat",
+        "setpointC": 22,
+        "fan": "auto"
+      }
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 401,
+    "mediaType": "application/json",
+    "headers": {
+      "WWW-Authenticate": "Bearer"
+    },
+    "body": {
+      "code": "unauthorized",
+      "messageJa": "認証情報を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

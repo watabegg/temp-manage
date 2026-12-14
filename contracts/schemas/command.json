@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "command",
+  "$defs": {
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "installEpoch": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "clientCreatedAt": {
+          "$ref": "common.json#/$defs/IntentTime"
+        },
+        "desiredState": {
+          "$ref": "desired-ac-state.json"
+        }
+      },
+      "required": [
+        "installEpoch",
+        "clientCreatedAt",
+        "desiredState"
+      ],
+      "description": "登録epochでscopeする。Idempotency-Key必須。手動OFFは不在でも可、ON/設定変更には在宅許可を要求する。古い命令はオフライン配送しない。"
+    },
+    "Record": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "commandId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "result": {
+          "$ref": "common.json#/$defs/CommandResult"
+        },
+        "messageJa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "automatic"
+          ]
+        },
+        "desiredState": {
+          "$ref": "desired-ac-state.json"
+        },
+        "decisionId": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "intentExpiresAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preparedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "dispatchedAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completedAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "errorCode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "dependency_unavailable",
+                "dispatch_timeout",
+                "process_interrupted",
+                "control_changed",
+                "intent_expired",
+                "gateway_rejected"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "controlRevision": {
+          "$ref": "common.json#/$defs/Counter"
+        },
+        "commandGeneration": {
+          "$ref": "common.json#/$defs/Counter"
+        }
+      },
+      "required": [
+        "requestId",
+        "commandId",
+        "result",
+        "messageJa",
+        "source",
+        "desiredState",
+        "decisionId",
+        "intentExpiresAt",
+        "preparedAt",
+        "dispatchedAt",
+        "completedAt",
+        "errorCode",
+        "controlRevision",
+        "commandGeneration"
+      ],
+      "description": "200は保存済み結果で実機確認を意味しない。manualのintentExpiresAtは補正済clientCreatedAt+30秒、自動はnull。issuing中の照会も200。outcome_unknownを自動再配信しない。"
+    }
+  }
+}

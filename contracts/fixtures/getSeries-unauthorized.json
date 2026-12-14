@@ -1,0 +1,27 @@
+{
+  "operationId": "getSeries",
+  "request": {
+    "headers": {},
+    "path": {},
+    "query": {
+      "from": "2026-12-15T00:00:00Z",
+      "to": "2026-12-15T01:00:00Z",
+      "resolution": "1h"
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 401,
+    "mediaType": "application/json",
+    "headers": {
+      "WWW-Authenticate": "Bearer"
+    },
+    "body": {
+      "code": "unauthorized",
+      "messageJa": "認証情報を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

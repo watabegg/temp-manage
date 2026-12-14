@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "device",
+  "$defs": {
+    "RegisterRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "installEpoch": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "notificationDestination": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "fid"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "required": [
+                "type",
+                "id"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "installEpoch",
+        "notificationDestination"
+      ],
+      "description": "Bearerで明示的にepochを登録/更新する。宛先nullは未登録/通知拒否。同epochのFID更新はpresenceを捏造しない。新epochは旧epochの後着を現在状態へ適用しない。"
+    },
+    "RegisterResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "installEpoch": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "controlRevision": {
+          "$ref": "common.json#/$defs/Counter"
+        },
+        "registeredAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "requestId",
+        "installEpoch",
+        "controlRevision",
+        "registeredAt"
+      ]
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "operationId": "enqueueEvaluation",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "requestId": "req_fixture"
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 429,
+    "mediaType": "application/json",
+    "headers": {
+      "Retry-After": 60
+    },
+    "body": {
+      "code": "rate_limited",
+      "messageJa": "しばらく待ってから確認してください。",
+      "retryable": true,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

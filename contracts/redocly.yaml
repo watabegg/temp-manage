@@ -1,0 +1,8 @@
+extends:
+  - recommended-strict
+rules:
+  info-license: off
+  # 接続先は端末の初回設定で指定する。架空のホストを契約に固定しない。
+  no-empty-servers: off
+  # 定数livenessには架空のエラーを追加しない。private APIの4xxはvalidate.mjsで確認。
+  operation-4xx-response: off

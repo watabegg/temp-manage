@@ -1,0 +1,40 @@
+{
+  "operationId": "getCommand",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {
+      "commandId": "cmd_1"
+    },
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "commandId": "cmd_1",
+      "result": "prepared",
+      "messageJa": "指示の記録を確認してください。",
+      "source": "manual",
+      "desiredState": {
+        "power": "on",
+        "mode": "heat",
+        "setpointC": 22,
+        "fan": "auto"
+      },
+      "decisionId": null,
+      "intentExpiresAt": "2026-12-15T00:00:30Z",
+      "preparedAt": "2026-12-15T00:00:00Z",
+      "dispatchedAt": null,
+      "completedAt": null,
+      "errorCode": null,
+      "controlRevision": 2,
+      "commandGeneration": 1
+    }
+  },
+  "responseValid": true
+}

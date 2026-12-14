@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sensor-reading",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/Id"
+    },
+    "fetchedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "providerEventAt": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "measuredAt": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "temperatureC": {
+      "$ref": "common.json#/$defs/TemperatureC"
+    },
+    "relativeHumidityPct": {
+      "$ref": "common.json#/$defs/HumidityPct"
+    },
+    "batteryPct": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "quality": {
+      "$ref": "common.json#/$defs/SensorQuality"
+    }
+  },
+  "required": [
+    "id",
+    "fetchedAt",
+    "providerEventAt",
+    "measuredAt",
+    "temperatureC",
+    "relativeHumidityPct",
+    "batteryPct",
+    "quality"
+  ],
+  "description": "取得と測定の時刻を分離。測定時刻が保証されなければmeasuredAt=null。不正数値は値へ埋めずstatusのsensor=nullまたはseriesのgapで表す。"
+}

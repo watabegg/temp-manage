@@ -1,0 +1,28 @@
+{
+  "operationId": "createFeedback",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "requestId": "req_fixture",
+      "rating": "cold",
+      "observedAt": "2026-12-15T00:00:00Z"
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "feedbackId": "feedback_1",
+      "recordedAt": "2026-12-15T00:00:00Z"
+    }
+  },
+  "responseValid": true
+}

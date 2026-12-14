@@ -1,0 +1,53 @@
+{
+  "operationId": "getSettings",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "version": 1,
+      "controlRevision": 1,
+      "settings": {
+        "season": "heat",
+        "comfortBands": {
+          "heat": {
+            "day": {
+              "minC": 20,
+              "maxC": 24
+            },
+            "sleep": {
+              "minC": 20,
+              "maxC": 23
+            }
+          },
+          "cool": {
+            "day": {
+              "minC": 25,
+              "maxC": 28
+            },
+            "sleep": {
+              "minC": 25,
+              "maxC": 27
+            }
+          }
+        },
+        "sleep": {
+          "start": "00:00",
+          "end": "08:00",
+          "allowPresenceExtension": true
+        },
+        "remindWhenUnknown": true
+      }
+    }
+  },
+  "responseValid": true
+}

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "jobs",
+  "$defs": {
+    "EvaluateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "description": "同requestIdは同job。追加評価をdurable enqueueし次tickで処理可。毎分1回以下。"
+    },
+    "NotificationTestRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "description": "本人の登録済み宛先だけ。毎分1回以下。"
+    },
+    "Accepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "jobId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued"
+          ]
+        }
+      },
+      "required": [
+        "requestId",
+        "jobId",
+        "status"
+      ],
+      "description": "durable enqueue済み。実際の評価完了/端末表示成功ではない。"
+    }
+  }
+}

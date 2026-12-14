@@ -1,0 +1,28 @@
+{
+  "operationId": "exportData",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {
+      "from": "2026-12-14T23:59:00Z",
+      "to": "2026-12-15T01:00:00Z",
+      "format": "json",
+      "limit": 1001
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 400,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "invalid_request",
+      "messageJa": "入力を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

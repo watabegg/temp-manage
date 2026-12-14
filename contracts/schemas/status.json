@@ -1,0 +1,291 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "status",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "requestId": {
+      "$ref": "common.json#/$defs/Id"
+    },
+    "serverTime": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "controlRevision": {
+      "$ref": "common.json#/$defs/Counter"
+    },
+    "settingsVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "sensor": {
+      "anyOf": [
+        {
+          "$ref": "sensor-reading.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "weather": {
+      "anyOf": [
+        {
+          "$ref": "weather.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "presence": {
+      "$ref": "presence.json#/$defs/State"
+    },
+    "automationPermission": {
+      "$ref": "presence.json#/$defs/Permission"
+    },
+    "control": {
+      "$ref": "session.json#/$defs/State"
+    },
+    "acKnowledge": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lastCommand": {
+          "anyOf": [
+            {
+              "$ref": "desired-ac-state.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastCommandAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastCommandResult": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/CommandResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estimatedPower": {
+          "type": "string",
+          "enum": [
+            "likely_on",
+            "likely_off",
+            "unknown"
+          ]
+        },
+        "estimateEvidence": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 8
+        },
+        "actualPower": {
+          "type": "string",
+          "enum": [
+            "unknown"
+          ]
+        }
+      },
+      "required": [
+        "lastCommand",
+        "lastCommandAt",
+        "lastCommandResult",
+        "estimatedPower",
+        "estimateEvidence",
+        "actualPower"
+      ]
+    },
+    "diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lastTickAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastSensorFetchAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sensorTimestampQuality": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/SensorQuality"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastWeatherAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastDecisionAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "providerHealth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "openai": {
+              "$ref": "common.json#/$defs/Health"
+            },
+            "workersAi": {
+              "$ref": "common.json#/$defs/Health"
+            },
+            "rules": {
+              "$ref": "common.json#/$defs/Health"
+            }
+          },
+          "required": [
+            "openai",
+            "workersAi",
+            "rules"
+          ]
+        },
+        "lastCommandResult": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/CommandResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastPresenceEvidenceAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pushHealth": {
+          "$ref": "common.json#/$defs/Health"
+        },
+        "dailyAttempts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dateUtc": {
+              "$ref": "common.json#/$defs/Date"
+            },
+            "decisionCycles": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "openai": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "workersAi": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "inputTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "outputTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "dateUtc",
+            "decisionCycles",
+            "openai",
+            "workersAi",
+            "inputTokens",
+            "outputTokens"
+          ]
+        },
+        "releaseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "lastTickAt",
+        "lastSensorFetchAt",
+        "sensorTimestampQuality",
+        "lastWeatherAt",
+        "lastDecisionAt",
+        "providerHealth",
+        "lastCommandResult",
+        "lastPresenceEvidenceAt",
+        "pushHealth",
+        "dailyAttempts",
+        "releaseId"
+      ]
+    }
+  },
+  "required": [
+    "requestId",
+    "serverTime",
+    "controlRevision",
+    "settingsVersion",
+    "sensor",
+    "weather",
+    "presence",
+    "automationPermission",
+    "control",
+    "acKnowledge",
+    "diagnostics"
+  ],
+  "description": "serverTimeは応答生成直前のUTC。送信/受信時の端末monotonic時刻の中点を基準に対応付け、以後の経過時間でclientCreatedAtを補正する。RTTが30秒期限に迫るときは再取得し送信を見合わせる。nullは既知の不在/不明、プロパティ省略は許可しない。"
+}

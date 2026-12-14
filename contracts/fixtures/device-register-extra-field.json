@@ -1,0 +1,32 @@
+{
+  "operationId": "registerDevice",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_fixture",
+      "notificationDestination": {
+        "type": "fid",
+        "id": "fixture-firebase-installation-id"
+      },
+      "deviceId": "arbitrary_target"
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 400,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "invalid_request",
+      "messageJa": "入力を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

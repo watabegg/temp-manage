@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "session",
+  "$defs": {
+    "Request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requestId": {
+              "$ref": "common.json#/$defs/Id"
+            },
+            "clientCreatedAt": {
+              "$ref": "common.json#/$defs/IntentTime"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "pause"
+              ]
+            },
+            "pausedUntil": {
+              "anyOf": [
+                {
+                  "$ref": "common.json#/$defs/Timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "requestId",
+            "clientCreatedAt",
+            "action",
+            "pausedUntil"
+          ],
+          "description": "nullは明示resumeまで停止。未来時刻は最大24時間。電源OFFを送らずsleep leaseを失効させる。"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requestId": {
+              "$ref": "common.json#/$defs/Id"
+            },
+            "clientCreatedAt": {
+              "$ref": "common.json#/$defs/IntentTime"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "resume"
+              ]
+            }
+          },
+          "required": [
+            "requestId",
+            "clientCreatedAt",
+            "action"
+          ],
+          "description": "pauseだけを解除。失効より新しいHOME証拠なしに在宅許可を復活させない。"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requestId": {
+              "$ref": "common.json#/$defs/Id"
+            },
+            "clientCreatedAt": {
+              "$ref": "common.json#/$defs/IntentTime"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "sleep"
+              ]
+            }
+          },
+          "required": [
+            "requestId",
+            "clientCreatedAt",
+            "action"
+          ],
+          "description": "同じ有界就寝sessionを開始。時刻だけで在宅を確定しない。"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requestId": {
+              "$ref": "common.json#/$defs/Id"
+            },
+            "clientCreatedAt": {
+              "$ref": "common.json#/$defs/IntentTime"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "mode"
+              ]
+            },
+            "mode": {
+              "$ref": "common.json#/$defs/Mode"
+            },
+            "actuationArmed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "requestId",
+            "clientCreatedAt",
+            "action",
+            "mode",
+            "actuationArmed"
+          ],
+          "description": "autoかつactuationArmedで初めて自動実行を許可する。モード切替は電源操作ではない。"
+        }
+      ]
+    },
+    "State": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "common.json#/$defs/Mode"
+        },
+        "actuationArmed": {
+          "type": "boolean"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "pausedUntil": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "mode",
+        "actuationArmed",
+        "paused",
+        "pausedUntil"
+      ],
+      "description": "paused=true/pausedUntil=nullは無期限停止。paused=false/pausedUntil=nullは停止なし。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "paused": {
+                "const": false
+              }
+            },
+            "required": [
+              "paused"
+            ]
+          },
+          "then": {
+            "properties": {
+              "pausedUntil": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "pausedUntil"
+            ]
+          }
+        }
+      ]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "controlRevision": {
+          "$ref": "common.json#/$defs/Counter"
+        },
+        "control": {
+          "$ref": "session.json#/$defs/State"
+        },
+        "automationPermission": {
+          "$ref": "presence.json#/$defs/Permission"
+        }
+      },
+      "required": [
+        "requestId",
+        "controlRevision",
+        "control",
+        "automationPermission"
+      ]
+    }
+  }
+}

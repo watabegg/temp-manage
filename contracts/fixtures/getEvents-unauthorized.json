@@ -1,0 +1,25 @@
+{
+  "operationId": "getEvents",
+  "request": {
+    "headers": {},
+    "path": {},
+    "query": {
+      "limit": 50
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 401,
+    "mediaType": "application/json",
+    "headers": {
+      "WWW-Authenticate": "Bearer"
+    },
+    "body": {
+      "code": "unauthorized",
+      "messageJa": "認証情報を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

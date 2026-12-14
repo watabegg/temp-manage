@@ -1,0 +1,23 @@
+{
+  "operationId": "exportData",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {
+      "from": "2026-12-14T23:59:00Z",
+      "to": "2026-12-15T01:00:00Z",
+      "format": "csv",
+      "limit": 1000
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "text/csv",
+    "headers": {},
+    "body": "schemaVersion,type,at,dataJson\r\n1,settings,2026-12-15T00:00:00Z,\"{\"\"requestId\"\":\"\"req_fixture\"\",\"\"version\"\":1,\"\"controlRevision\"\":1,\"\"settings\"\":{\"\"season\"\":\"\"heat\"\",\"\"comfortBands\"\":{\"\"heat\"\":{\"\"day\"\":{\"\"minC\"\":20,\"\"maxC\"\":24},\"\"sleep\"\":{\"\"minC\"\":20,\"\"maxC\"\":23}},\"\"cool\"\":{\"\"day\"\":{\"\"minC\"\":25,\"\"maxC\"\":28},\"\"sleep\"\":{\"\"minC\"\":25,\"\"maxC\"\":27}}},\"\"sleep\"\":{\"\"start\"\":\"\"00:00\"\",\"\"end\"\":\"\"08:00\"\",\"\"allowPresenceExtension\"\":true},\"\"remindWhenUnknown\"\":true}}\"\r\n1,sensor,2026-12-15T00:00:00Z,\"{\"\"id\"\":\"\"sensor_1\"\",\"\"fetchedAt\"\":\"\"2026-12-15T00:00:00Z\"\",\"\"providerEventAt\"\":null,\"\"measuredAt\"\":null,\"\"temperatureC\"\":999,\"\"relativeHumidityPct\"\":45,\"\"batteryPct\"\":null,\"\"quality\"\":\"\"timestamp_unknown\"\"}\"\r\n"
+  },
+  "responseValid": false
+}

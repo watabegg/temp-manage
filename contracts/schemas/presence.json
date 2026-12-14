@@ -1,0 +1,362 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "presence",
+  "$defs": {
+    "Observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "eventId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "installEpoch": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "presence": {
+          "$ref": "common.json#/$defs/Presence"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "geofence",
+            "fresh_location",
+            "manual"
+          ]
+        },
+        "observedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "observationAgeMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31536000000
+        },
+        "permissionsHealthy": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "eventId",
+        "installEpoch",
+        "sequence",
+        "presence",
+        "source",
+        "observedAt",
+        "observationAgeMs",
+        "permissionsHealthy"
+      ],
+      "description": "端末送信時点の観測ageをmonotonic経過時間から計算。正確な座標は送らない。"
+    },
+    "Evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "eventId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "installEpoch": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "presence": {
+          "$ref": "common.json#/$defs/Presence"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "geofence",
+            "fresh_location",
+            "manual"
+          ]
+        },
+        "observedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "observationAgeMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31536000000
+        },
+        "permissionsHealthy": {
+          "type": "boolean"
+        },
+        "receivedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "eventId",
+        "installEpoch",
+        "sequence",
+        "presence",
+        "source",
+        "observedAt",
+        "observationAgeMs",
+        "permissionsHealthy",
+        "receivedAt"
+      ]
+    },
+    "Snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "observation": {
+          "anyOf": [
+            {
+              "$ref": "presence.json#/$defs/Observation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "permissionsHealthy": {
+          "type": "boolean"
+        },
+        "pendingHistoryCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      },
+      "required": [
+        "observation",
+        "permissionsHealthy",
+        "pendingHistoryCount"
+      ],
+      "description": "observation=nullは新しい観測なしのheartbeat。古いHOMEを再採番・再時刻化しない。権限不備は観測なしでも許可を失効させる。pendingHistoryCountはこの送信分を含むoutbox件数。"
+    },
+    "SyncRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "installEpoch": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "snapshot": {
+          "$ref": "presence.json#/$defs/Snapshot"
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "presence.json#/$defs/Observation"
+          },
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "installEpoch",
+        "snapshot",
+        "history"
+      ],
+      "description": "最新snapshotだけ現在状態へ適用し、履歴は記録専用。epoch/sequence整合を業務検証する。最大100件、snapshotを先に適用する。"
+    },
+    "SyncResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "controlRevision": {
+          "$ref": "common.json#/$defs/Counter"
+        },
+        "appliedSnapshotEventId": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recordedEventIds": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/Id"
+          },
+          "maxItems": 101
+        },
+        "ignoredEventIds": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/Id"
+          },
+          "maxItems": 101
+        },
+        "presence": {
+          "$ref": "presence.json#/$defs/State"
+        },
+        "automationPermission": {
+          "$ref": "presence.json#/$defs/Permission"
+        }
+      },
+      "required": [
+        "requestId",
+        "controlRevision",
+        "appliedSnapshotEventId",
+        "recordedEventIds",
+        "ignoredEventIds",
+        "presence",
+        "automationPermission"
+      ],
+      "description": "recordedEventIdsは永続保存済み（既存重複も含む）のACK。ignoredEventIdsは現在状態へ適用しなかったIDで、recordedEventIdsと重なり得る。未ACKを端末で消さない。"
+    },
+    "State": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "observedState": {
+          "$ref": "common.json#/$defs/Presence"
+        },
+        "lastEvidence": {
+          "anyOf": [
+            {
+              "$ref": "presence.json#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastPresenceEvidenceAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastDeviceContactAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "observedState",
+        "lastEvidence",
+        "lastPresenceEvidenceAt",
+        "lastDeviceContactAt"
+      ],
+      "description": "観測状態と最終証拠。証拠の期限切れ後も許可状態をHOMEとして表示しない。"
+    },
+    "Permission": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "basis": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "normal",
+                "sleep"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expiresAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidenceEventId": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "allowed",
+        "basis",
+        "expiresAt",
+        "evidenceEventId"
+      ],
+      "description": "在宅に基づく自動操作の許可。mode/armed/pausedはさらに別ゲート。期限切れ/取消時はallowed=false, basis/expiresAt/evidenceEventId=null。normalは暫定120分。sleepは同じnight/在宅episodeで固定期限、起床+60分かつ発行から最大12時間。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "allowed": {
+                "const": false
+              }
+            },
+            "required": [
+              "allowed"
+            ]
+          },
+          "then": {
+            "properties": {
+              "basis": {
+                "type": "null"
+              },
+              "expiresAt": {
+                "type": "null"
+              },
+              "evidenceEventId": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "basis",
+              "expiresAt",
+              "evidenceEventId"
+            ]
+          },
+          "else": {
+            "properties": {
+              "basis": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "evidenceEventId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "basis",
+              "expiresAt",
+              "evidenceEventId"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "operationId": "syncPresence",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_fixture",
+      "snapshot": {
+        "observation": {
+          "eventId": "evt_home",
+          "installEpoch": "epoch_fixture",
+          "sequence": 3,
+          "presence": "home",
+          "source": "fresh_location",
+          "observedAt": "2026-12-14T23:59:00Z",
+          "observationAgeMs": 60000,
+          "permissionsHealthy": true
+        },
+        "permissionsHealthy": true,
+        "pendingHistoryCount": 2
+      },
+      "history": [
+        {
+          "eventId": "evt_old_away",
+          "installEpoch": "epoch_fixture",
+          "sequence": 2,
+          "presence": "away",
+          "source": "geofence",
+          "observedAt": "2026-12-14T23:30:00Z",
+          "observationAgeMs": 1800000,
+          "permissionsHealthy": true
+        }
+      ]
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 401,
+    "mediaType": "application/json",
+    "headers": {
+      "WWW-Authenticate": "Bearer"
+    },
+    "body": {
+      "code": "unauthorized",
+      "messageJa": "認証情報を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

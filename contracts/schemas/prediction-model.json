@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "prediction-model",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "modelId": {
+      "$ref": "common.json#/$defs/Id"
+    },
+    "calibrationVersion": {
+      "$ref": "common.json#/$defs/Id"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "trend_continuation",
+        "off_response"
+      ]
+    },
+    "horizonMinutes": {
+      "type": "integer",
+      "enum": [
+        15,
+        30,
+        60,
+        120
+      ],
+      "minimum": 15,
+      "maximum": 120
+    },
+    "trainedAt": {
+      "$ref": "common.json#/$defs/Timestamp"
+    },
+    "interceptC": {
+      "type": "number",
+      "minimum": -100,
+      "maximum": 100
+    },
+    "coefficients": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "type": "string",
+            "enum": [
+              "indoor_temperature_c",
+              "outdoor_temperature_c",
+              "hour_sin",
+              "hour_cos",
+              "last_command_setpoint_c",
+              "last_command_power_on",
+              "temperature_trend_c_per_minute"
+            ]
+          },
+          "weight": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "feature",
+          "weight"
+        ]
+      }
+    }
+  },
+  "required": [
+    "modelId",
+    "calibrationVersion",
+    "kind",
+    "horizonMinutes",
+    "trainedAt",
+    "interceptC",
+    "coefficients"
+  ],
+  "description": "export schemaVersion=1の線形回帰モデル。特徴量ごとの重みは一意。hourはAsia/Tokyoの日内位相(2π*分/1440)のsin/cos、power_onは0/1。予測はintercept+Σ(feature*weight)。傾きは℃/分。他の単位は名前どおり。モデル未蓄積時はexport.predictionModels=[]。"
+}

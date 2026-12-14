@@ -1,0 +1,28 @@
+{
+  "operationId": "exportData",
+  "request": {
+    "headers": {},
+    "path": {},
+    "query": {
+      "from": "2026-12-14T23:59:00Z",
+      "to": "2026-12-15T01:00:00Z",
+      "format": "json",
+      "limit": 1000
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 401,
+    "mediaType": "application/json",
+    "headers": {
+      "WWW-Authenticate": "Bearer"
+    },
+    "body": {
+      "code": "unauthorized",
+      "messageJa": "認証情報を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

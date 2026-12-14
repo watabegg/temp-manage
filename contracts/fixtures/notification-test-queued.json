@@ -1,0 +1,26 @@
+{
+  "operationId": "testNotification",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "requestId": "req_fixture"
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 202,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "jobId": "job_notification",
+      "status": "queued"
+    }
+  },
+  "responseValid": true
+}

@@ -1,0 +1,23 @@
+{
+  "operationId": "getStatus",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 503,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "dependency_unavailable",
+      "messageJa": "依存サービスへ接続できません。",
+      "retryable": true,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

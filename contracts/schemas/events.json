@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "events",
+  "$defs": {
+    "Query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "$ref": "common.json#/$defs/Cursor"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": []
+    },
+    "Decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "decisionId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "openai",
+            "workers_ai",
+            "rules"
+          ]
+        },
+        "reasonCode": {
+          "$ref": "common.json#/$defs/ReasonCode"
+        },
+        "reasonJa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "hold",
+            "off",
+            "set"
+          ]
+        },
+        "controlRevision": {
+          "$ref": "common.json#/$defs/Counter"
+        }
+      },
+      "required": [
+        "decisionId",
+        "at",
+        "provider",
+        "reasonCode",
+        "reasonJa",
+        "action",
+        "controlRevision"
+      ]
+    },
+    "Notification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "notificationId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "awayEpisodeId": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "away_reminder",
+            "dependency_failure",
+            "test"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "sending",
+            "accepted",
+            "failed",
+            "expired",
+            "acknowledged"
+          ]
+        },
+        "messageJa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "sentAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ackAt": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expiresAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "notificationId",
+        "awayEpisodeId",
+        "kind",
+        "status",
+        "messageJa",
+        "createdAt",
+        "sentAt",
+        "ackAt",
+        "expiresAt"
+      ],
+      "description": "FCM acceptedと端末表示確認は別。away_reminderはepisodeごとに一度。"
+    },
+    "Item": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "decision"
+              ]
+            },
+            "data": {
+              "$ref": "events.json#/$defs/Decision"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "command"
+              ]
+            },
+            "data": {
+              "$ref": "command.json#/$defs/Record"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "notification"
+              ]
+            },
+            "data": {
+              "$ref": "events.json#/$defs/Notification"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        }
+      ]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "events.json#/$defs/Item"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Cursor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "requestId",
+        "items",
+        "nextCursor"
+      ],
+      "description": "新しい順。cursorは同じ条件で続きへ進む不透明値。最終ページはnextCursor=null。"
+    }
+  }
+}

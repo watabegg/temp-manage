@@ -1,0 +1,50 @@
+{
+  "operationId": "createCommand",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Idempotency-Key": "key_off",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_fixture",
+      "clientCreatedAt": "2026-12-15T00:00:00Z",
+      "desiredState": {
+        "power": "off",
+        "mode": "heat",
+        "setpointC": 22,
+        "fan": "auto"
+      }
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "commandId": "cmd_1",
+      "result": "api_accepted",
+      "messageJa": "停止指示を送信しました。実際の運転状態は確認できません。",
+      "source": "manual",
+      "desiredState": {
+        "power": "off",
+        "mode": "heat",
+        "setpointC": 22,
+        "fan": "auto"
+      },
+      "decisionId": null,
+      "intentExpiresAt": "2026-12-15T00:00:30Z",
+      "preparedAt": "2026-12-15T00:00:00Z",
+      "dispatchedAt": "2026-12-15T00:00:00Z",
+      "completedAt": "2026-12-15T00:00:00Z",
+      "errorCode": null,
+      "controlRevision": 2,
+      "commandGeneration": 1
+    }
+  },
+  "responseValid": true
+}

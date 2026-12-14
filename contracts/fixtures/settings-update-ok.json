@@ -1,0 +1,90 @@
+{
+  "operationId": "updateSettings",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "requestId": "req_fixture",
+      "clientCreatedAt": "2026-12-15T00:00:00Z",
+      "expectedVersion": 1,
+      "settings": {
+        "season": "heat",
+        "comfortBands": {
+          "heat": {
+            "day": {
+              "minC": 20,
+              "maxC": 24
+            },
+            "sleep": {
+              "minC": 20,
+              "maxC": 23
+            }
+          },
+          "cool": {
+            "day": {
+              "minC": 25,
+              "maxC": 28
+            },
+            "sleep": {
+              "minC": 25,
+              "maxC": 27
+            }
+          }
+        },
+        "sleep": {
+          "start": "00:00",
+          "end": "08:00",
+          "allowPresenceExtension": true
+        },
+        "remindWhenUnknown": true
+      }
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "version": 2,
+      "controlRevision": 2,
+      "settings": {
+        "season": "heat",
+        "comfortBands": {
+          "heat": {
+            "day": {
+              "minC": 20,
+              "maxC": 24
+            },
+            "sleep": {
+              "minC": 20,
+              "maxC": 23
+            }
+          },
+          "cool": {
+            "day": {
+              "minC": 25,
+              "maxC": 28
+            },
+            "sleep": {
+              "minC": 25,
+              "maxC": 27
+            }
+          }
+        },
+        "sleep": {
+          "start": "00:00",
+          "end": "08:00",
+          "allowPresenceExtension": true
+        },
+        "remindWhenUnknown": true
+      }
+    }
+  },
+  "responseValid": true
+}

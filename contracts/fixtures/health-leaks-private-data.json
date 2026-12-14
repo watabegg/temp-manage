@@ -1,0 +1,28 @@
+{
+  "operationId": "getHealth",
+  "request": {
+    "headers": {},
+    "path": {},
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "status": "ok",
+      "sensor": {
+        "id": "sensor_1",
+        "fetchedAt": "2026-12-15T00:00:00Z",
+        "providerEventAt": null,
+        "measuredAt": null,
+        "temperatureC": 20.1,
+        "relativeHumidityPct": 45,
+        "batteryPct": null,
+        "quality": "timestamp_unknown"
+      }
+    }
+  },
+  "responseValid": false
+}

@@ -1,0 +1,35 @@
+{
+  "operationId": "createCommand",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Idempotency-Key": "key_fixture",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_fixture",
+      "clientCreatedAt": "2026-12-15T00:00:00Z",
+      "desiredState": {
+        "power": "on",
+        "mode": "heat",
+        "setpointC": 31,
+        "fan": "auto"
+      }
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 400,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "invalid_request",
+      "messageJa": "入力を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

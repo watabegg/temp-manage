@@ -1,0 +1,28 @@
+{
+  "operationId": "registerDevice",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_fixture",
+      "notificationDestination": null
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "installEpoch": "epoch_fixture",
+      "controlRevision": 3,
+      "registeredAt": "2026-12-15T00:00:00Z"
+    }
+  },
+  "responseValid": true
+}

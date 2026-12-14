@@ -1,0 +1,31 @@
+{
+  "operationId": "createFeedback",
+  "request": {
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "requestId": "req_fixture",
+      "rating": "comfortable",
+      "observedAt": "2026-12-15T00:00:00Z",
+      "note": "起床時は快適でした。"
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 401,
+    "mediaType": "application/json",
+    "headers": {
+      "WWW-Authenticate": "Bearer"
+    },
+    "body": {
+      "code": "unauthorized",
+      "messageJa": "認証情報を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

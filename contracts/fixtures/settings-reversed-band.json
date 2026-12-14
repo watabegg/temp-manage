@@ -1,0 +1,60 @@
+{
+  "operationId": "updateSettings",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "requestId": "req_fixture",
+      "clientCreatedAt": "2026-12-15T00:00:00Z",
+      "expectedVersion": 1,
+      "settings": {
+        "season": "heat",
+        "comfortBands": {
+          "heat": {
+            "day": {
+              "minC": 25,
+              "maxC": 20
+            },
+            "sleep": {
+              "minC": 20,
+              "maxC": 23
+            }
+          },
+          "cool": {
+            "day": {
+              "minC": 25,
+              "maxC": 28
+            },
+            "sleep": {
+              "minC": 25,
+              "maxC": 27
+            }
+          }
+        },
+        "sleep": {
+          "start": "00:00",
+          "end": "08:00",
+          "allowPresenceExtension": true
+        },
+        "remindWhenUnknown": true
+      }
+    }
+  },
+  "requestValid": false,
+  "response": {
+    "status": 400,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "code": "invalid_request",
+      "messageJa": "入力を確認してください。",
+      "retryable": false,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

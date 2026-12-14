@@ -1,0 +1,670 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: Room Climate API
+  version: 0.1.0
+  description: 本人専用のHTTPS API。/healthz以外はBearer必須。時刻はUTC RFC3339（Z、ミリ秒まで）、日内scheduleだけAsia/Tokyo
+    HH:mm。各DTOの未知キーは禁止。入力body最大128 KiB、非有限数・nullによる欠測の0埋めは禁止。JSON
+    Schemaだけで表せない時刻順序・状態競合・機器能力をサーバーが検証する。
+  contact:
+    name: Room Climate maintainers
+tags:
+  - name: health
+    description: 公開定数liveness
+  - name: query
+    description: 認証付き観測・履歴・export
+  - name: settings
+    description: version付き制御設定
+  - name: device
+    description: 単一端末・在宅・通知
+  - name: control
+    description: 実行制御と結果照会
+security:
+  - BearerAuth: []
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: 稼働確認
+      tags:
+        - health
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/health.json
+      security: []
+  /v1/status:
+    get:
+      operationId: getStatus
+      summary: 現在の観測・許可・診断を取得
+      tags:
+        - query
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/status.json
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: serverTimeと端末monotonic時刻を対応付けて手動intentの時計差を補正する。各nullable項目は必須キー、未観測はnull。
+  /v1/series:
+    get:
+      operationId: getSeries
+      summary: 温湿度と外気の集計を取得
+      tags:
+        - query
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/series.json#/$defs/Response
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: 最大7日かつ1000点。from<to、resolutionで整列したUTC境界を要求する。欠測bucketも返す。
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: ./schemas/series.json#/$defs/Query/properties/from
+          description: 開始UTC（含む）
+        - name: to
+          in: query
+          required: true
+          schema:
+            $ref: ./schemas/series.json#/$defs/Query/properties/to
+          description: 終了UTC（含まない）
+        - name: resolution
+          in: query
+          required: true
+          schema:
+            $ref: ./schemas/series.json#/$defs/Query/properties/resolution
+          description: 1m/15m/1h、既定なし
+  /v1/events:
+    get:
+      operationId: getEvents
+      summary: 判断・指示・通知履歴を取得
+      tags:
+        - query
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/events.json#/$defs/Response
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            $ref: ./schemas/events.json#/$defs/Query/properties/cursor
+          description: 前ページの不透明cursor。初回は省略。
+        - name: limit
+          in: query
+          required: false
+          schema:
+            $ref: ./schemas/events.json#/$defs/Query/properties/limit
+          description: 最大件数。events既定50、export既定1000。
+  /v1/settings:
+    get:
+      operationId: getSettings
+      summary: 設定とversionを取得
+      tags:
+        - settings
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/settings.json#/$defs/Response
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    put:
+      operationId: updateSettings
+      summary: version付きで設定を全置換
+      tags:
+        - settings
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/settings.json#/$defs/Response
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: 同requestIdは保存済みACKを先に返す。新規要求はclientCreatedAtから30秒、expectedVersion競合は409 version_conflict。
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/settings.json#/$defs/UpdateRequest
+  /v1/device/register:
+    post:
+      operationId: registerDevice
+      summary: 単一端末のepochと通知宛先を登録
+      tags:
+        - device
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/device.json#/$defs/RegisterResponse
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/device.json#/$defs/RegisterRequest
+  /v1/presence/sync:
+    post:
+      operationId: syncPresence
+      summary: 最新snapshotを適用し履歴を保存
+      tags:
+        - device
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/presence.json#/$defs/SyncResponse
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: 最大100件の履歴。snapshotだけ現在状態へ適用、履歴は記録専用。snapshot=null相当のheartbeatはHOME証拠を更新しない。旧epochからの要求は409
+        epoch_mismatch。HTTP受信時刻はサーバーで生成する。
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/presence.json#/$defs/SyncRequest
+  /v1/control/session:
+    post:
+      operationId: updateControlSession
+      summary: pause・resume・就寝・モードを変更
+      tags:
+        - control
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/session.json#/$defs/Response
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: サーバーACKとcontrolRevisionで確定する。同requestId同payloadを先に照会し、新規は30秒期限。pause/presenceはIR送信予約にブロックされない。pauseは電源OFFではない。
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/session.json#/$defs/Request
+  /v1/commands:
+    post:
+      operationId: createCommand
+      summary: 手動の絶対設定・停止を送信
+      tags:
+        - control
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/command.json#/$defs/Record
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: Idempotency-Keyのscopeは登録epoch+POST
+        /v1/commands（操作scopeはmanual_command固定、power変更も異payload）。canonical payload
+        hashを保存し同key同payloadは期限検査前に既存結果、異payloadは409
+        idempotency_conflict。新規intentは補正済clientCreatedAtから30秒、dispatch直前にも検査。全コマンド共通の予約中は未受付の409
+        command_busy。本人のOFFは不在でも可、ON/設定変更は在宅許可が必要。同keyの再要求でIRを再配信しない。通常8秒程度で200の結果/不明レコードを返す。200は実機運転の確認ではなく202は返さない。
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/command.json#/$defs/Request
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: retry時も同じ値と本文を使用する。新しいkeyに差し替えて再送しない。
+          schema:
+            $ref: ./schemas/common.json#/$defs/Id
+  /v1/commands/{commandId}:
+    get:
+      operationId: getCommand
+      summary: 保存済みコマンド結果を照会
+      tags:
+        - control
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/command.json#/$defs/Record
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: 副作用なし。受付後30秒を過ぎても同じ保存済み結果を返す。
+      parameters:
+        - in: path
+          name: commandId
+          required: true
+          description: 照会する保存済みコマンドID
+          schema:
+            $ref: ./schemas/common.json#/$defs/Id
+  /v1/evaluate:
+    post:
+      operationId: enqueueEvaluation
+      summary: 追加判断を永続enqueue
+      tags:
+        - control
+      responses:
+        "202":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/jobs.json#/$defs/Accepted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: 毎分1回以下。同requestIdは同jobを返す。長い推論はHTTP内で待たず次tickで処理可。
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/jobs.json#/$defs/EvaluateRequest
+  /v1/notifications/test:
+    post:
+      operationId: testNotification
+      summary: 本人端末への診断通知をenqueue
+      tags:
+        - device
+      responses:
+        "202":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/jobs.json#/$defs/Accepted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: 毎分1回以下。登録宛先なしは409。202はFCM受付や端末表示成功を意味しない。
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/jobs.json#/$defs/NotificationTestRequest
+  /v1/feedback:
+    post:
+      operationId: createFeedback
+      summary: 任意の快適性フィードバックを保存
+      tags:
+        - query
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/feedback.json#/$defs/Response
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/feedback.json#/$defs/Request
+  /v1/export:
+    get:
+      operationId: exportData
+      summary: 期間内データと設定をexport
+      tags:
+        - query
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/export.json#/$defs/Page
+            text/csv:
+              schema:
+                $ref: ./schemas/export.json#/$defs/Csv
+          headers:
+            X-Next-Cursor:
+              description: CSVの続き。最終ページはヘッダー省略。JSONではbody.nextCursorを使う。
+              schema:
+                $ref: ./schemas/common.json#/$defs/Cursor
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: 最大90日、1ページ1000records。JSON/CSVとも同じrecord集合。cursorはfrom/to/formatと固定しexport開始時点の上限でページ間の重複を避ける。設定・学習済み線形予測モデルのsnapshotと予測/較正指標を含む。実行job/秘密値は対象外。
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: ./schemas/export.json#/$defs/Query/properties/from
+          description: 開始UTC（含む）
+        - name: to
+          in: query
+          required: true
+          schema:
+            $ref: ./schemas/export.json#/$defs/Query/properties/to
+          description: 終了UTC（含まない）
+        - name: format
+          in: query
+          required: true
+          schema:
+            $ref: ./schemas/export.json#/$defs/Query/properties/format
+          description: JSONまたはCSV
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            $ref: ./schemas/export.json#/$defs/Query/properties/cursor
+          description: 前ページの不透明cursor。初回は省略。
+        - name: limit
+          in: query
+          required: false
+          schema:
+            $ref: ./schemas/export.json#/$defs/Query/properties/limit
+          description: 最大件数。events既定50、export既定1000。
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: 個人用256bit以上のランダムトークン。URLやログへ出さない。未認証はDO到達前に拒否する。
+  responses:
+    BadRequest:
+      description: 入力不正
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas/error.json
+    Unauthorized:
+      description: Bearerがない、無効または失効
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas/error.json
+      headers:
+        WWW-Authenticate:
+          description: Bearer認証を要求
+          schema:
+            type: string
+            enum:
+              - Bearer
+            maxLength: 6
+    NotFound:
+      description: 保存済みコマンドなし
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas/error.json
+    Conflict:
+      description: version/epoch/idempotency/送信予約/許可の競合
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas/error.json
+    RateLimited:
+      description: 期間/点数/呼出し数上限
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas/error.json
+      headers:
+        Retry-After:
+          description: 再要求までの秒数
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 86400
+    Unavailable:
+      description: 依存サービス停止
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas/error.json
+  schemas:
+    command-Request:
+      $ref: ./schemas/command.json#/$defs/Request
+    command-Record:
+      $ref: ./schemas/command.json#/$defs/Record
+    common-Id:
+      $ref: ./schemas/common.json#/$defs/Id
+    common-Timestamp:
+      $ref: ./schemas/common.json#/$defs/Timestamp
+    common-LocalTime:
+      $ref: ./schemas/common.json#/$defs/LocalTime
+    common-Date:
+      $ref: ./schemas/common.json#/$defs/Date
+    common-Counter:
+      $ref: ./schemas/common.json#/$defs/Counter
+    common-Mode:
+      $ref: ./schemas/common.json#/$defs/Mode
+    common-Presence:
+      $ref: ./schemas/common.json#/$defs/Presence
+    common-CommandResult:
+      $ref: ./schemas/common.json#/$defs/CommandResult
+    common-Season:
+      $ref: ./schemas/common.json#/$defs/Season
+    common-TemperatureC:
+      $ref: ./schemas/common.json#/$defs/TemperatureC
+    common-HumidityPct:
+      $ref: ./schemas/common.json#/$defs/HumidityPct
+    common-Cursor:
+      $ref: ./schemas/common.json#/$defs/Cursor
+    common-Health:
+      $ref: ./schemas/common.json#/$defs/Health
+    common-RequestId:
+      $ref: ./schemas/common.json#/$defs/RequestId
+    common-IntentTime:
+      $ref: ./schemas/common.json#/$defs/IntentTime
+    common-ReasonCode:
+      $ref: ./schemas/common.json#/$defs/ReasonCode
+    desired-ac-state:
+      $ref: ./schemas/desired-ac-state.json
+    device-RegisterRequest:
+      $ref: ./schemas/device.json#/$defs/RegisterRequest
+    device-RegisterResponse:
+      $ref: ./schemas/device.json#/$defs/RegisterResponse
+    error:
+      $ref: ./schemas/error.json
+    events-Query:
+      $ref: ./schemas/events.json#/$defs/Query
+    events-Decision:
+      $ref: ./schemas/events.json#/$defs/Decision
+    events-Notification:
+      $ref: ./schemas/events.json#/$defs/Notification
+    events-Item:
+      $ref: ./schemas/events.json#/$defs/Item
+    events-Response:
+      $ref: ./schemas/events.json#/$defs/Response
+    export-Query:
+      $ref: ./schemas/export.json#/$defs/Query
+    export-Record:
+      $ref: ./schemas/export.json#/$defs/Record
+    export-FeedbackRecord:
+      $ref: ./schemas/export.json#/$defs/FeedbackRecord
+    export-Page:
+      $ref: ./schemas/export.json#/$defs/Page
+    export-Csv:
+      $ref: ./schemas/export.json#/$defs/Csv
+    feedback-Request:
+      $ref: ./schemas/feedback.json#/$defs/Request
+    feedback-Response:
+      $ref: ./schemas/feedback.json#/$defs/Response
+    forecast-metrics:
+      $ref: ./schemas/forecast-metrics.json
+    forecast:
+      $ref: ./schemas/forecast.json
+    health:
+      $ref: ./schemas/health.json
+    jobs-EvaluateRequest:
+      $ref: ./schemas/jobs.json#/$defs/EvaluateRequest
+    jobs-NotificationTestRequest:
+      $ref: ./schemas/jobs.json#/$defs/NotificationTestRequest
+    jobs-Accepted:
+      $ref: ./schemas/jobs.json#/$defs/Accepted
+    presence-Observation:
+      $ref: ./schemas/presence.json#/$defs/Observation
+    presence-Evidence:
+      $ref: ./schemas/presence.json#/$defs/Evidence
+    presence-Snapshot:
+      $ref: ./schemas/presence.json#/$defs/Snapshot
+    presence-SyncRequest:
+      $ref: ./schemas/presence.json#/$defs/SyncRequest
+    presence-SyncResponse:
+      $ref: ./schemas/presence.json#/$defs/SyncResponse
+    presence-State:
+      $ref: ./schemas/presence.json#/$defs/State
+    presence-Permission:
+      $ref: ./schemas/presence.json#/$defs/Permission
+    sensor-reading:
+      $ref: ./schemas/sensor-reading.json
+    series-Query:
+      $ref: ./schemas/series.json#/$defs/Query
+    series-Bucket:
+      $ref: ./schemas/series.json#/$defs/Bucket
+    series-Response:
+      $ref: ./schemas/series.json#/$defs/Response
+    session-Request:
+      $ref: ./schemas/session.json#/$defs/Request
+    session-State:
+      $ref: ./schemas/session.json#/$defs/State
+    session-Response:
+      $ref: ./schemas/session.json#/$defs/Response
+    settings-Values:
+      $ref: ./schemas/settings.json#/$defs/Values
+    settings-Band:
+      $ref: ./schemas/settings.json#/$defs/Band
+    settings-Response:
+      $ref: ./schemas/settings.json#/$defs/Response
+    settings-UpdateRequest:
+      $ref: ./schemas/settings.json#/$defs/UpdateRequest
+    status:
+      $ref: ./schemas/status.json
+    weather:
+      $ref: ./schemas/weather.json
+    series-TemperatureAggregate:
+      $ref: ./schemas/series.json#/$defs/TemperatureAggregate
+    series-OutdoorAggregate:
+      $ref: ./schemas/series.json#/$defs/OutdoorAggregate
+    series-HumidityAggregate:
+      $ref: ./schemas/series.json#/$defs/HumidityAggregate
+    prediction-model:
+      $ref: ./schemas/prediction-model.json
+    common-SensorQuality:
+      $ref: ./schemas/common.json#/$defs/SensorQuality

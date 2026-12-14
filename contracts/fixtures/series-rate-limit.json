@@ -1,0 +1,29 @@
+{
+  "operationId": "getSeries",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {
+      "from": "2026-12-15T00:00:00Z",
+      "to": "2026-12-15T01:00:00Z",
+      "resolution": "1m"
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 429,
+    "mediaType": "application/json",
+    "headers": {
+      "Retry-After": 60
+    },
+    "body": {
+      "code": "rate_limited",
+      "messageJa": "しばらく待ってから確認してください。",
+      "retryable": true,
+      "requestId": "req_fixture"
+    }
+  },
+  "responseValid": true
+}

@@ -1,0 +1,41 @@
+{
+  "operationId": "updateControlSession",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "requestId": "req_fixture",
+      "clientCreatedAt": "2026-12-15T00:00:00Z",
+      "action": "mode",
+      "mode": "auto",
+      "actuationArmed": true
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "controlRevision": 5,
+      "control": {
+        "mode": "auto",
+        "actuationArmed": true,
+        "paused": false,
+        "pausedUntil": null
+      },
+      "automationPermission": {
+        "allowed": true,
+        "basis": "normal",
+        "expiresAt": "2026-12-15T01:59:00Z",
+        "evidenceEventId": "evt_home"
+      }
+    }
+  },
+  "responseValid": true
+}

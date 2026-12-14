@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "export",
+  "$defs": {
+    "Query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "to": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "json",
+            "csv"
+          ]
+        },
+        "cursor": {
+          "$ref": "common.json#/$defs/Cursor"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "format"
+      ],
+      "description": "from inclusive/to exclusive、最大90日。limit既定1000。cursorと同じ条件でページング。"
+    },
+    "Record": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "sensor"
+              ]
+            },
+            "data": {
+              "$ref": "sensor-reading.json"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "weather"
+              ]
+            },
+            "data": {
+              "$ref": "weather.json"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "presence"
+              ]
+            },
+            "data": {
+              "$ref": "presence.json#/$defs/Evidence"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "decision"
+              ]
+            },
+            "data": {
+              "$ref": "events.json#/$defs/Decision"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "command"
+              ]
+            },
+            "data": {
+              "$ref": "command.json#/$defs/Record"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "notification"
+              ]
+            },
+            "data": {
+              "$ref": "events.json#/$defs/Notification"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "forecast"
+              ]
+            },
+            "data": {
+              "$ref": "forecast.json"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "forecast_metrics"
+              ]
+            },
+            "data": {
+              "$ref": "forecast-metrics.json"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "feedback"
+              ]
+            },
+            "data": {
+              "$ref": "export.json#/$defs/FeedbackRecord"
+            }
+          },
+          "required": [
+            "type",
+            "data"
+          ]
+        }
+      ]
+    },
+    "FeedbackRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "feedbackId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "rating": {
+          "type": "string",
+          "enum": [
+            "hot",
+            "comfortable",
+            "cold"
+          ]
+        },
+        "observedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "feedbackId",
+        "rating",
+        "observedAt"
+      ]
+    },
+    "Page": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "enum": [
+            1
+          ],
+          "minimum": 1,
+          "maximum": 1
+        },
+        "from": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "to": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "settings": {
+          "$ref": "settings.json#/$defs/Response"
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "export.json#/$defs/Record"
+          },
+          "maxItems": 1000
+        },
+        "nextCursor": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Cursor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "predictionModels": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "prediction-model.json"
+          }
+        }
+      },
+      "required": [
+        "requestId",
+        "schemaVersion",
+        "from",
+        "to",
+        "settings",
+        "records",
+        "nextCursor",
+        "predictionModels"
+      ],
+      "description": "読込用にschemaVersion=1を固定。settings/predictionModelsはexport開始時点のsnapshotを各ページに含む。実行job、push宛先、秘密値は含めず復元で過去操作を再生しない。"
+    },
+    "Csv": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4194304,
+      "description": "RFC4180 UTF-8。列schemaVersion,type,at,dataJson。versionは1、type=settings/prediction_modelのsnapshot行とJSON recordsと同じtypeの行を返す。dataJsonはDTOを二重引用符でescapeする。表計算式として解釈せずJSONとして再読込する。続きはX-Next-Cursor、最終ページは同ヘッダーなし。"
+    }
+  }
+}
