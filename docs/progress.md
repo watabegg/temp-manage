@@ -48,5 +48,6 @@
 - staging 配備済み: room-climate-staging（https://room-climate-staging.watabegg.workers.dev）, room-climate-gateway-staging（公開URL 404）。
 - Secret ファイル: ~/.config/room-climate/{staging,production}-{climate,gateway}.secrets（600）。APP_TOKEN は {env}-app-token。OpenAI/FCM/SwitchBot は現在 UNSET プレースホルダー。
 - smoke: 無認証/誤トークン 401、正トークン 200（初回のみ一時的に 503）。mode=shadow, actuationArmed=false。
-- 未確認: Cron tick（配備直後 lastTickAt=null、反映待ち）。
+- Cron tick: 確認済み（lastTickAt 更新）。センサー/気象は認証情報・座標未設定で未取得。
+- production デプロイは auto mode で拒否 → BLOCKERS.md B1。
 - UI: ユーザーが astra も不満 → Gemini 4 Carbon High に fable/astra 中間・説明削減版を依頼（docs/ui-carbon/）。Android UI レーンは astra 基準で走行中、carbon 採用なら再調整。
