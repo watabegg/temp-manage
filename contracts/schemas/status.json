@@ -257,6 +257,21 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        },
+        "lastDecisionProvider": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "openai",
+                "workers_ai",
+                "rules"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

@@ -1,3 +1,4 @@
+import { nightTrend, updateCalibration } from "./calibration";
 import type * as DTO from "../generated/contracts";
 import type {
   Clock,
@@ -87,6 +88,7 @@ export class HomeService {
     }
     if (r.collection && r.collection.expiresAt <= now) r.collection = null;
     if (r.inference && r.inference.expiresAt <= now) r.inference = null;
+    r.daily.reservedCostMicroUsd ??= 0;
     const date = iso(now).slice(0, 10);
     if (r.daily.dateUtc !== date)
       r.daily = {
@@ -97,6 +99,7 @@ export class HomeService {
         inputTokens: 0,
         outputTokens: 0,
         reservedTokens: 0,
+        reservedCostMicroUsd: 0,
         costMicroUsd: 0,
       };
   }
@@ -135,7 +138,7 @@ export class HomeService {
   status(requestId: string): DTO.Status {
     const r = this.fresh(),
       sensor = this.repo.latestSensor(),
-      weather = this.repo.latestWeather(),
+      weather = r.lastWeatherAt ? this.repo.latestWeather() : null,
       last = r.lastCommand;
     const estimated =
       last?.result === "api_accepted"
@@ -143,7 +146,12 @@ export class HomeService {
           ? "likely_on"
           : "likely_off"
         : "unknown";
-    const { costMicroUsd: _, reservedTokens: __, ...dailyAttempts } = r.daily;
+    const {
+      costMicroUsd: _,
+      reservedCostMicroUsd: _cost,
+      reservedTokens: __,
+      ...dailyAttempts
+    } = r.daily;
     return {
       requestId,
       serverTime: iso(this.now()),
@@ -151,7 +159,17 @@ export class HomeService {
       settingsVersion: this.repo.settings().version,
       sensor,
       weather,
-      presence: r.presence.state,
+      presence: {
+        ...r.presence.state,
+        awayEpisode:
+          r.presence.away &&
+          ["away", "leaving"].includes(r.presence.state.observedState)
+            ? {
+                id: r.presence.away.id,
+                startedAt: iso(r.presence.away.startedAt),
+              }
+            : null,
+      },
       automationPermission: permission(r.presence, this.now()),
       control: r.control,
       acKnowledge: {
@@ -170,6 +188,7 @@ export class HomeService {
         sensorTimestampQuality: sensor?.quality ?? null,
         lastWeatherAt: r.lastWeatherAt,
         lastDecisionAt: r.lastDecisionAt,
+        lastDecisionProvider: r.lastDecisionProvider ?? null,
         providerHealth: {
           openai: r.providers.openai.health,
           workersAi: r.providers.workersAi.health,
@@ -246,7 +265,12 @@ export class HomeService {
         if (existing) {
           const old = JSON.parse(existing.data_json) as DTO.PresenceEvidence;
           const { receivedAt: _, ...original } = old;
-          if (canonical(original) !== canonical(snapshot))
+          if (
+            canonical({
+              ...original,
+              observationAgeMs: snapshot.observationAgeMs,
+            }) !== canonical(snapshot)
+          )
             denied(
               "invalid_request",
               "在宅イベントの内容が一致しません。",
@@ -317,7 +341,13 @@ export class HomeService {
           "version_conflict",
           "設定が更新されています。読み直してください。",
         );
-      this.repo.updateSettings(input.settings, current.version + 1);
+      const values = { ...current.values, ...input.settings };
+      if (
+        canonical(values.weatherLocation) !==
+        canonical(current.values.weatherLocation)
+      )
+        r.lastWeatherAt = null;
+      this.repo.updateSettings(values, current.version + 1);
       r.revision++;
       r.presence.sleepLease = null;
       r.events = emptyEvents();
@@ -391,7 +421,7 @@ export class HomeService {
         c.commandId,
       )
       .one();
-    this.repo.saveRequest(row.scope, row.payload_hash, c);
+    this.repo.saveRequest(row.scope, row.payload_hash, c, c.preparedAt);
   }
   private reserve(
     r: Runtime,
@@ -446,7 +476,7 @@ export class HomeService {
       commandGeneration: r.commandGeneration,
     };
     this.repo.insertCommand(scope, digest, c);
-    this.repo.saveRequest(scope, digest, c);
+    this.repo.saveRequest(scope, digest, c, c.preparedAt);
     r.activeCommandId = c.commandId;
     r.commandLeaseUntil = this.now() + 15000;
     r.lastCommand = c;
@@ -594,6 +624,41 @@ export class HomeService {
     });
   }
   private candidateInput(r: Runtime, dwellMinutes: number, trend: Trend) {
+    const settings = this.repo.settings().values,
+      last = r.lastCommand,
+      now = this.now();
+    const band =
+      settings.comfortBands[settings.season][
+        sleepWindow(now, settings).active ? "sleep" : "day"
+      ];
+    let reassertNeeded = false;
+    if (
+      last?.result === "api_accepted" &&
+      last.desiredState.mode === settings.season &&
+      last.desiredState.power === "on" &&
+      last.dispatchedAt &&
+      now - Date.parse(last.dispatchedAt) >= 10 * MINUTE &&
+      now - Date.parse(last.dispatchedAt) < 60 * MINUTE
+    ) {
+      const after = this.repo.sensorHistory(now - 6 * MINUTE, now);
+      const first = after[0],
+        latest = after.at(-1);
+      reassertNeeded =
+        !!first &&
+        !!latest &&
+        Date.parse(latest.fetchedAt) - Date.parse(first.fetchedAt) >=
+          5 * MINUTE &&
+        after.every(
+          (v, i) =>
+            v.quality !== "invalid" &&
+            (!i ||
+              Date.parse(v.fetchedAt) - Date.parse(after[i - 1]!.fetchedAt) <=
+                1.5 * MINUTE) &&
+            (settings.season === "heat"
+              ? v.temperatureC < band.minC
+              : v.temperatureC > band.maxC),
+        );
+    }
     return {
       now: this.now(),
       allowed: permission(r.presence, this.now()).allowed,
@@ -601,7 +666,8 @@ export class HomeService {
       sensor: this.repo.latestSensor(),
       sensorUsable:
         r.sensorHealthy && this.env.SENSOR_LATENCY_VERIFIED === "true",
-      settings: this.repo.settings().values,
+      settings,
+      reassertNeeded,
       capability: this.capability(),
       lastCommand: r.lastCommand,
       commandsLastHour: this.repo.commandsSince(this.now() - 60 * MINUTE),
@@ -610,7 +676,16 @@ export class HomeService {
     };
   }
   private accounting(): DecisionAccounting {
-    const reservations = new Map<ProviderName, number>();
+    const reservations = new Map<
+      ProviderName,
+      {
+        tokens: number;
+        cost: number;
+        date: string;
+        inRate: number;
+        outRate: number;
+      }
+    >();
     return {
       reserve: (provider: ProviderName, maxTokens: number) =>
         this.repo.mutate((r) => {
@@ -637,25 +712,44 @@ export class HomeService {
           if (
             provider === "openai" &&
             (!(inRate > 0 && outRate > 0 && costLimit > 0) ||
-              r.daily.costMicroUsd + maxCost > costLimit)
+              r.daily.costMicroUsd + r.daily.reservedCostMicroUsd + maxCost >
+                costLimit)
           )
             return false;
           r.daily[provider]++;
           r.daily.reservedTokens += maxTokens;
-          reservations.set(provider, maxTokens);
-          if (provider === "openai") r.daily.costMicroUsd += maxCost;
+          const cost = provider === "openai" ? maxCost : 0;
+          reservations.set(provider, {
+            tokens: maxTokens,
+            cost,
+            date: r.daily.dateUtc,
+            inRate,
+            outRate,
+          });
+          r.daily.reservedCostMicroUsd += cost;
           return true;
         }),
       success: (provider, input, output) =>
         this.repo.mutate((r) => {
+          const reservation = reservations.get(provider);
+          if (!reservation || reservation.date !== r.daily.dateUtc) return;
+          reservations.delete(provider);
           r.daily.inputTokens += input ?? 0;
           r.daily.outputTokens += output ?? 0;
           // Missing usage is unknown consumption, so its conservative reservation remains charged.
           if (input !== null && output !== null) {
             r.daily.reservedTokens = Math.max(
               0,
-              r.daily.reservedTokens - (reservations.get(provider) ?? 0),
+              r.daily.reservedTokens - reservation.tokens,
             );
+            r.daily.reservedCostMicroUsd = Math.max(
+              0,
+              r.daily.reservedCostMicroUsd - reservation.cost,
+            );
+            if (provider === "openai")
+              r.daily.costMicroUsd +=
+                (input * reservation.inRate + output * reservation.outRate) /
+                1_000_000;
           }
           r.providers[provider] = {
             failures: 0,
@@ -734,6 +828,7 @@ export class HomeService {
       r.collection = lease;
       return {
         lease,
+        location: this.repo.settings().values.weatherLocation,
         weather:
           !r.lastWeatherAt ||
           this.now() - Date.parse(r.lastWeatherAt) >= 15 * MINUTE,
@@ -743,7 +838,7 @@ export class HomeService {
     const results = await Promise.allSettled([
       deadline(5000, (s) => this.ports.sensor.read(s)),
       claim.weather
-        ? deadline(5000, (s) => this.ports.weather.read(s))
+        ? deadline(5000, (s) => this.ports.weather.read(s, claim.location))
         : Promise.resolve(null),
     ]);
     this.repo.mutate((r) => {
@@ -780,10 +875,7 @@ export class HomeService {
         const reason = sensorFailureReason(sensor.reason),
           at = iso(this.now());
         if (reason === "rpc_error")
-          console.error("sensor_unexpected", {
-            name: sensor.reason instanceof Error ? sensor.reason.name : typeof sensor.reason,
-            message: sensor.reason instanceof Error ? sensor.reason.message.slice(0, 160) : "",
-          });
+          console.error("sensor_unexpected", { component: "climate", reason });
         this.repo.job(id(), "sensor_failure:" + slot, "diagnostic", {
           code: "sensor_fetch_failed",
           reason,
@@ -804,7 +896,7 @@ export class HomeService {
           expiresAt: at,
         };
         this.repo.storage.sql.exec(
-          "INSERT INTO notifications VALUES(?,?,?,'expired',0,?,?,0,?,?)",
+          "INSERT INTO notifications VALUES(?,?,?,'expired',0,?,?,0,?,?,NULL)",
           notificationId,
           "sensor_failure:" + slot,
           "dependency_failure",
@@ -816,7 +908,12 @@ export class HomeService {
         r.events.temperatureSince = null;
         r.events.temperatureSide = null;
       }
-      if (weather.status === "fulfilled" && weather.value) {
+      if (
+        weather.status === "fulfilled" &&
+        weather.value &&
+        canonical(claim.location) ===
+          canonical(this.repo.settings().values.weatherLocation)
+      ) {
         const w = weather.value as DTO.Weather;
         this.repo.put("weather", id(), w.fetchedAt, w);
         r.lastWeatherAt = w.fetchedAt;
@@ -855,21 +952,30 @@ export class HomeService {
       const now = this.now(),
         history = this.repo.sensorHistory(now - 120 * MINUTE, now),
         sensor = this.repo.latestSensor();
-      const events = detectEvents(
-          r.events,
-          sensor,
-          history,
-          now,
-          this.repo.settings().values,
-        ),
+      const values = this.repo.settings().values;
+      const evidence = {
+        temperatureC: sensor?.temperatureC ?? null,
+        band: values.comfortBands[values.season][
+          sleepWindow(now, values).active ? "sleep" : "day"
+        ],
+        sensorAgeMs: sensor
+          ? Math.max(0, now - Date.parse(sensor.fetchedAt))
+          : null,
+      };
+      const events = detectEvents(r.events, sensor, history, now, values),
         reviewSlot = Math.floor(now / (30 * MINUTE)),
         jobs = this.repo.jobs("evaluate");
-      const trend = predict(
-        history,
+      const trend = nightTrend(
+        this.repo,
         now,
-        r.lastCommand?.dispatchedAt
-          ? Date.parse(r.lastCommand.dispatchedAt)
-          : null,
+        predict(
+          history,
+          now,
+          r.lastCommand?.dispatchedAt
+            ? Date.parse(r.lastCommand.dispatchedAt)
+            : null,
+        ),
+        sensor?.temperatureC,
       );
       const trendCandidates = CandidateBuilder(
         this.candidateInput(r, events.dwellMinutes, trend),
@@ -898,6 +1004,37 @@ export class HomeService {
         !r.control.paused &&
         r.control.mode !== "monitor";
       if (recent || !permitted) {
+        const gate = r.control.paused
+          ? "paused"
+          : r.control.mode === "monitor"
+            ? "monitor"
+            : !permitted
+              ? "permission"
+              : "cooldown";
+        const reasons = {
+          paused: "一時停止中のため見送りました。",
+          monitor: "観測のみのため見送りました。",
+          permission: "在宅を確認できないため見送りました。",
+          cooldown: "前回の判断から10分以内のため見送りました。",
+        };
+        this.repo.decision(
+          {
+            decisionId: id(),
+            at: iso(now),
+            provider: "rules",
+            reasonCode: "insufficient_data",
+            reasonJa: reasons[gate],
+            action: "hold",
+            controlRevision: r.revision,
+            ...evidence,
+            gate,
+            executable: false,
+          },
+          { triggers: events.triggers },
+          null,
+          "skipped",
+          {},
+        );
         this.repo.job(
           id(),
           "review:" + reviewSlot + ":" + r.revision,
@@ -905,7 +1042,7 @@ export class HomeService {
           {
             status: recent ? "coalesced" : "skipped",
             triggers: events.triggers,
-            reason: recent ? "cooldown" : "permission",
+            reason: gate,
           },
         );
         return null;
@@ -918,10 +1055,9 @@ export class HomeService {
         fencingGeneration: ++r.inferenceGeneration,
       };
       r.inference = lease;
-      const candidates = CandidateBuilder(
-          this.candidateInput(r, events.dwellMinutes, trend),
-        ),
-        weather = this.repo.latestWeather();
+      const candidates = trendCandidates,
+        weather = r.lastWeatherAt ? this.repo.latestWeather() : null;
+      const { weatherLocation: _location, ...settings } = values;
       const context: DecisionContext = {
         triggers: events.triggers,
         candidates,
@@ -941,7 +1077,7 @@ export class HomeService {
         permission: permission(r.presence, now),
         lastCommand: r.lastCommand,
         controlRevision: r.revision,
-        settings: this.repo.settings().values,
+        settings,
       };
       return {
         lease,
@@ -949,6 +1085,7 @@ export class HomeService {
         version: this.repo.settings().version,
         sensor,
         aiAllowed,
+        evidence,
         dwell: events.dwellMinutes,
       };
     });
@@ -981,12 +1118,17 @@ export class HomeService {
       if (owns) r.inference = null;
       const sensor = this.repo.latestSensor(),
         history = this.repo.sensorHistory(this.now() - 30 * MINUTE, this.now()),
-        trend = predict(
-          history,
+        trend = nightTrend(
+          this.repo,
           this.now(),
-          r.lastCommand?.dispatchedAt
-            ? Date.parse(r.lastCommand.dispatchedAt)
-            : null,
+          predict(
+            history,
+            this.now(),
+            r.lastCommand?.dispatchedAt
+              ? Date.parse(r.lastCommand.dispatchedAt)
+              : null,
+          ),
+          sensor?.temperatureC,
         );
       const candidates = CandidateBuilder(
         this.candidateInput(r, claim.dwell, trend),
@@ -1009,14 +1151,28 @@ export class HomeService {
         claim.sensor &&
         Math.abs(sensor.temperatureC - claim.sensor.temperatureC) <= 1 &&
         stillCandidate;
+      const gate = !valid
+        ? "cancelled"
+        : r.control.mode !== "auto"
+          ? "shadow"
+          : !r.control.actuationArmed || this.env.ACTUATION_MODE !== "live"
+            ? "disarmed"
+            : r.activeCommandId
+              ? "busy"
+              : "validated";
       const decisionId = id();
       this.repo.decision(
         {
           decisionId,
           at: iso(this.now()),
           provider: provider.provider,
-          reasonCode: decision.reasonCode,
-          reasonJa: decision.reasonJa,
+          ...claim.evidence,
+          gate,
+          executable: gate === "validated" && selected.action !== "hold",
+          reasonCode: valid ? decision.reasonCode : "insufficient_data",
+          reasonJa: valid
+            ? decision.reasonJa
+            : "判断中に実行条件を確認できなくなったため見送りました。",
           action: valid ? selected.action : "hold",
           controlRevision: r.revision,
         },
@@ -1026,17 +1182,14 @@ export class HomeService {
         r.daily,
       );
       if (leaseValid) {
+        r.lastDecisionProvider = provider.provider;
         r.lastDecisionAt = iso(this.now());
         r.lastDecisionRevision = r.revision;
       }
       if (
-        !valid ||
+        gate !== "validated" ||
         selected.action === "hold" ||
-        !selected.desired ||
-        r.control.mode !== "auto" ||
-        !r.control.actuationArmed ||
-        this.env.ACTUATION_MODE !== "live" ||
-        r.activeCommandId
+        !selected.desired
       )
         return null;
       return this.reserve(
@@ -1060,13 +1213,14 @@ export class HomeService {
       if (!sensor || !r.sensorHealthy) return;
       const due = this.repo.storage.sql
         .exec<{ id: string; data_json: string; baseline_c: number }>(
-          "SELECT id,data_json,baseline_c FROM forecasts WHERE evaluated_at IS NULL AND due_at<=? ORDER BY due_at LIMIT 20",
+          "SELECT id,data_json,baseline_c FROM forecasts WHERE evaluated_at IS NULL AND due_at BETWEEN ? AND ? ORDER BY due_at LIMIT 20",
+          iso(now - 2 * MINUTE),
           iso(now),
         )
         .toArray();
       for (const row of due) {
         const f = JSON.parse(row.data_json) as DTO.Forecast;
-        if (now - Date.parse(f.dueAt) > 2 * MINUTE) continue;
+
         f.intervened = intervention(
           f.commandGeneration,
           r.commandGeneration,
@@ -1081,7 +1235,14 @@ export class HomeService {
           f.id,
         );
       }
-      const trend = predict(
+      const day = Math.floor(now / 86400000);
+      if (r.lastTrainingDay !== day) {
+        updateCalibration(this.repo, now);
+        r.lastTrainingDay = day;
+        this.repo.save(r);
+      }
+      const night = sleepWindow(now, this.repo.settings().values);
+      const heuristic = predict(
         this.repo.sensorHistory(now - 30 * MINUTE, now),
         now,
         r.lastCommand?.dispatchedAt
@@ -1089,10 +1250,20 @@ export class HomeService {
           : null,
       );
       for (const horizon of [15, 30] as const) {
+        const trend =
+          horizon === 30
+            ? nightTrend(this.repo, now, heuristic, sensor.temperatureC)
+            : heuristic;
+        // Sample one issue per quarter hour for bounded daily training.
+        const nightId =
+          horizon === 30 && night.active && Math.floor(now / MINUTE) % 15 === 0
+            ? night.nightId
+            : null;
         const forecastId =
           "forecast_" + Math.floor(now / MINUTE) + "_" + horizon;
         const temperature =
-          trend.status === "insufficient"
+          trend.prediction30C ??
+          (trend.status === "insufficient"
             ? null
             : Math.max(
                 -50,
@@ -1101,7 +1272,7 @@ export class HomeService {
                   sensor.temperatureC +
                     Math.max(-2, Math.min(2, trend.slopeCPerMinute * horizon)),
                 ),
-              );
+              ));
         const f: DTO.Forecast = {
           id: forecastId,
           issuedAt: iso(now),
@@ -1110,7 +1281,7 @@ export class HomeService {
           kind: "trend_continuation",
           status: trend.status,
           temperatureC: temperature,
-          intervalC: null,
+          intervalC: trend.intervalC,
           commandGeneration: r.commandGeneration,
           controlRevision: r.revision,
           intervened: false,
@@ -1122,7 +1293,12 @@ export class HomeService {
           f.issuedAt,
           f.dueAt,
           JSON.stringify(f),
-          JSON.stringify({ sensor, weather: this.repo.latestWeather(), trend }),
+          JSON.stringify({
+            nightId,
+            sensor,
+            weather: r.lastWeatherAt ? this.repo.latestWeather() : null,
+            trend,
+          }),
           sensor.temperatureC,
         );
       }
@@ -1198,7 +1374,7 @@ export class HomeService {
       expiresAt: iso(expiresAt),
     };
     this.repo.storage.sql.exec(
-      "INSERT OR IGNORE INTO notifications VALUES(?,?,?,'pending',0,?,?,0,?,?)",
+      "INSERT OR IGNORE INTO notifications VALUES(?,?,?,'pending',0,?,?,0,?,?,NULL)",
       n.notificationId,
       episode,
       kind,
@@ -1216,6 +1392,31 @@ export class HomeService {
         (r.presence.away?.id === n.awayEpisodeId &&
           ["away", "leaving"].includes(r.presence.state.observedState)))
     );
+  }
+  receipt(input: DTO.JobsReceiptRequest): DTO.JobsReceiptResponse {
+    return this.repo.atomic(() => {
+      this.requireEpoch(input.installEpoch);
+      const row = this.repo.storage.sql
+        .exec<{ delivery_epoch: string | null; data_json: string }>(
+          "SELECT delivery_epoch,data_json FROM notifications WHERE id=?",
+          input.notificationId,
+        )
+        .toArray()[0];
+      if (!row) throw new ApiError(404, "not_found", "通知が見つかりません。");
+      if (row.delivery_epoch !== input.installEpoch)
+        denied("epoch_mismatch", "通知先の端末が一致しません。");
+      const n = JSON.parse(row.data_json) as DTO.EventsNotification;
+      if (!n.ackAt) {
+        n.ackAt = iso(this.now());
+        n.status = "acknowledged";
+        this.repo.storage.sql.exec(
+          "UPDATE notifications SET status='acknowledged',data_json=? WHERE id=?",
+          JSON.stringify(n),
+          input.notificationId,
+        );
+      }
+      return { notificationId: input.notificationId, ackAt: n.ackAt };
+    });
   }
   private async notifications(): Promise<void> {
     this.repo.mutate((r) => {
@@ -1250,26 +1451,29 @@ export class HomeService {
           job.id,
           "test",
           expiresAt,
-          "通知の接続を確認しています。",
+          "Room Climate のテスト通知です。",
         );
         this.repo.setJob(job.id, "completed");
       }
     });
     const rows = this.repo.storage.sql
-      .exec<{
-        id: string;
-        data_json: string;
-        attempts: number;
-        generation: number;
-        next_attempt_at: number;
-        expires_at: number;
-      }>(
-        "SELECT id,data_json,attempts,generation,next_attempt_at,expires_at FROM notifications WHERE status IN ('pending','sending','failed') AND next_attempt_at<=? ORDER BY at LIMIT 5",
+      .exec<{ id: string; generation: number }>(
+        "SELECT id,generation FROM notifications WHERE status IN ('pending','sending','failed') AND next_attempt_at<=? ORDER BY at LIMIT 5",
         this.now(),
       )
       .toArray();
-    for (const row of rows) {
-      const claim = this.repo.mutate((r) => {
+    for (const item of rows) {
+      const claim = this.repo.atomic(() => {
+        // Earlier sends may have yielded to a different tick. Recheck ownership in this transaction.
+        const row = this.repo.storage.sql
+          .exec<{ data_json: string; attempts: number; generation: number }>(
+            "SELECT data_json,attempts,generation FROM notifications WHERE id=? AND generation=? AND status IN ('pending','sending','failed') AND next_attempt_at<=?",
+            item.id,
+            item.generation,
+            this.now(),
+          )
+          .toArray()[0];
+        if (!row) return null;
         const n = JSON.parse(row.data_json) as DTO.EventsNotification;
         const registration = this.repo.registration();
         if (!this.notificationCurrent(n) || row.attempts >= 5) {
@@ -1285,15 +1489,20 @@ export class HomeService {
         if (!registration?.destination) return null;
         n.status = "sending";
         const generation = row.generation + 1;
-        this.repo.storage.sql.exec(
-          "UPDATE notifications SET status='sending',attempts=attempts+1,generation=?,next_attempt_at=?,data_json=? WHERE id=?",
-          generation,
-          this.now() + MINUTE,
-          JSON.stringify(n),
-          n.notificationId,
-        );
+        this.repo.storage.sql
+          .exec(
+            "UPDATE notifications SET status='sending',attempts=attempts+1,generation=?,next_attempt_at=?,data_json=?,delivery_epoch=? WHERE id=? AND generation=? RETURNING id",
+            generation,
+            this.now() + MINUTE,
+            JSON.stringify(n),
+            registration.epoch,
+            n.notificationId,
+            row.generation,
+          )
+          .one();
         return {
           n,
+          attempts: row.attempts,
           destination: registration.destination,
           epoch: registration.epoch,
           generation,
@@ -1311,25 +1520,26 @@ export class HomeService {
       }
       this.repo.mutate((r) => {
         const current = this.repo.storage.sql
-          .exec<{ generation: number }>(
-            "SELECT generation FROM notifications WHERE id=?",
+          .exec<{ generation: number; data_json: string }>(
+            "SELECT generation,data_json FROM notifications WHERE id=?",
             claim.n.notificationId,
           )
           .one();
         if (current.generation !== claim.generation) return;
-        const n = claim.n;
-        n.status =
-          outcome === "accepted"
-            ? "accepted"
-            : outcome === "unregistered"
-              ? "expired"
-              : "failed";
+        const n = JSON.parse(current.data_json) as DTO.EventsNotification;
+        if (!n.ackAt)
+          n.status =
+            outcome === "accepted"
+              ? "accepted"
+              : outcome === "unregistered"
+                ? "expired"
+                : "failed";
         if (outcome === "accepted") n.sentAt = iso(this.now());
         this.repo.storage.sql.exec(
           "UPDATE notifications SET status=?,data_json=?,next_attempt_at=? WHERE id=?",
           n.status,
           JSON.stringify(n),
-          this.now() + Math.min(15 * MINUTE, MINUTE * 2 ** row.attempts),
+          this.now() + Math.min(15 * MINUTE, MINUTE * 2 ** claim.attempts),
           n.notificationId,
         );
         r.pushHealth = outcome === "accepted" ? "healthy" : "unavailable";

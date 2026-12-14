@@ -112,7 +112,13 @@ it("T17 OAuth token is cached and FCM UNREGISTERED is distinct from payload reje
       n = notification(c.now),
       signal = new AbortController().signal;
     expect(await notifier.send("fid_test", n, signal)).toBe("accepted");
-    expect(await notifier.send("fid_test", n, signal)).toBe("unregistered");
+    expect(
+      await notifier.send(
+        "fid_test",
+        { ...n, kind: "test", awayEpisodeId: null },
+        signal,
+      ),
+    ).toBe("unregistered");
     await expect(notifier.send("fid_test", n, signal)).rejects.toThrow(
       "fcm_http",
     );
@@ -120,6 +126,16 @@ it("T17 OAuth token is cached and FCM UNREGISTERED is distinct from payload reje
       fetchSpy.mock.calls.filter((v) => String(v[0]).includes("oauth2")).length,
     ).toBe(1);
     const body = JSON.parse(fetchSpy.mock.calls[1]![1]!.body as string);
+    expect(body.message.notification).toBeUndefined();
+    expect(body.message.android.notification).toBeUndefined();
+    expect(body.message.data).toMatchObject({
+      kind: "away_reminder",
+      awayEpisodeId: "away",
+    });
+    const test = JSON.parse(fetchSpy.mock.calls[2]![1]!.body as string).message
+      .data;
+    expect(test).toMatchObject({ kind: "test", title: "テスト通知" });
+    expect(test).not.toHaveProperty("awayEpisodeId");
     expect(body.message.fid).toBe("fid_test");
     expect(body.message.android.ttl).toBe("1800s");
     expect(body.message.data).not.toHaveProperty("command");

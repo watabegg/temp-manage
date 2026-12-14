@@ -58,7 +58,7 @@ export function restoreArchive(
           if (["pending", "sending", "failed"].includes(n.status))
             n.status = "expired";
           repo.storage.sql.exec(
-            "INSERT OR IGNORE INTO notifications VALUES(?,?,?,?,0,0,?,0,?,?)",
+            "INSERT OR IGNORE INTO notifications VALUES(?,?,?,?,0,0,?,0,?,?,NULL)",
             n.notificationId,
             n.awayEpisodeId ?? n.notificationId,
             n.kind,

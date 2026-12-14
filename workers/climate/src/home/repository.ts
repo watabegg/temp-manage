@@ -1,3 +1,4 @@
+import { migration0002 } from "./migration-0002";
 import { migration0001 } from "./migration-0001";
 import type * as DTO from "../generated/contracts";
 import type {
@@ -28,13 +29,16 @@ export type Runtime = {
   sensorHealthy: boolean;
   lastWeatherAt: string | null;
   lastDecisionAt: string | null;
+  lastDecisionProvider?: DTO.EventsDecision["provider"];
   lastDecisionRevision: number;
+  lastTrainingDay?: number;
   lastMetricsSlot: number;
   lastTestNotificationRequestAt: number;
   lastReviewSlot: number;
   events: EventState;
   providers: { openai: ProviderState; workersAi: ProviderState };
   daily: DTO.Status["diagnostics"]["dailyAttempts"] & {
+    reservedCostMicroUsd: number;
     costMicroUsd: number;
     reservedTokens: number;
   };
@@ -83,6 +87,7 @@ export function initialRuntime(now: number): Runtime {
       workersAi: 0,
       inputTokens: 0,
       outputTokens: 0,
+      reservedCostMicroUsd: 0,
       costMicroUsd: 0,
       reservedTokens: 0,
     },
@@ -123,6 +128,17 @@ export class Repository {
   ) {
     this.atomic(() => {
       storage.sql.exec(migration0001);
+      if (
+        !storage.sql
+          .exec("SELECT 1 FROM schema_migrations WHERE version=2")
+          .toArray().length
+      ) {
+        storage.sql.exec(migration0002);
+        storage.sql.exec(
+          "INSERT INTO schema_migrations VALUES(2,?)",
+          iso(clock.now()),
+        );
+      }
       for (const table of EXPORT_TABLES)
         storage.sql.exec(
           `CREATE INDEX IF NOT EXISTS ${table}_at ON ${table}(at,id)`,
@@ -286,13 +302,18 @@ export class Repository {
       ? { hash: row.payload_hash, response: JSON.parse(row.response_json) as T }
       : null;
   }
-  saveRequest(scope: string, hash: string, value: unknown): void {
+  saveRequest(
+    scope: string,
+    hash: string,
+    value: unknown,
+    at = iso(this.clock.now()),
+  ): void {
     this.storage.sql.exec(
       "INSERT OR REPLACE INTO saved_requests VALUES(?,?,?,?)",
       scope,
       hash,
       JSON.stringify(value),
-      iso(this.clock.now()),
+      at,
     );
   }
   registration(): { epoch: string; destination: string | null } | null {
@@ -472,6 +493,10 @@ export class Repository {
           cutoff,
         );
       }
+      this.storage.sql.exec(
+        "DELETE FROM saved_requests WHERE scope IN (SELECT scope FROM saved_requests WHERE at<? ORDER BY at LIMIT 100)",
+        year,
+      );
       this.storage.sql.exec(
         "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE at<? LIMIT 100)",
         week,

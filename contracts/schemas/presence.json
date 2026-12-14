@@ -248,6 +248,29 @@
               "type": "null"
             }
           ]
+        },
+        "awayEpisode": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "common.json#/$defs/Id"
+                },
+                "startedAt": {
+                  "$ref": "common.json#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "id",
+                "startedAt"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

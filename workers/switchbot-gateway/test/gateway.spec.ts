@@ -165,3 +165,15 @@ describe("SwitchBot gateway boundary", () => {
     );
   });
 });
+
+it("unexpected sensor errors log only the component and allowlisted reason", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(globalThis, "fetch")
+    .mockRejectedValueOnce(new Error("private upstream failure"))
+    .mockImplementationOnce(async () => Response.json({ statusCode: 190 }));
+  await exports.default.getConfiguredMeterStatus();
+  await exports.default.getConfiguredMeterStatus();
+  expect(log.mock.calls).toEqual([
+    ["sensor_unexpected", { component: "gateway", reason: "rpc_error" }],
+  ]);
+});

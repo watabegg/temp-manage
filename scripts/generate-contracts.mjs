@@ -64,6 +64,7 @@ fs.writeFileSync(new URL("contracts.ts", out), ts);
 const ajv = new Ajv2020({
   strict: true,
   strictTypes: false,
+  multipleOfPrecision: 9,
   code: { source: true, esm: true, formats: _`formats.fullFormats` },
 });
 addFormats(ajv);

@@ -250,3 +250,79 @@ it("F10 trend continuation cannot stand in for confirmed OFF response", () => {
   };
   expect(ruleDecision(CandidateBuilder(input)).candidateId).toBe("hold");
 });
+
+it.each([
+  ["heat", 19, "set", 22],
+  ["heat", 24, "off", 22],
+  ["cool", 28, "set", 27],
+  ["cool", 24, "off", 27],
+] as const)("A-01 switch to %s at %i", (season, t, action, setpointC) => {
+  const input = base();
+  input.settings.season = season;
+  input.sensor = reading(t);
+  input.lastCommand = {
+    ...last,
+    desiredState: {
+      ...last.desiredState,
+      mode: season === "heat" ? "cool" : "heat",
+      setpointC: season === "heat" ? 27 : 22,
+    },
+  };
+  expect(CandidateBuilder(input).at(-1)).toMatchObject({
+    action,
+    desired: { setpointC },
+  });
+});
+it.each(["gap", "reversal", "full"])(
+  "A-03 five elapsed minutes: %s",
+  (variant) => {
+    const input = base();
+    const rows = Array.from({ length: 26 }, (_, m) =>
+      reading(20.2 + m * 0.06, BASE - m * MINUTE),
+    );
+    if (variant === "gap") rows.splice(5, 1);
+    if (variant === "reversal") rows[3]!.temperatureC = 20;
+    input.sensor = rows[0]!;
+    input.trend = predict(rows, BASE, null);
+    expect(CandidateBuilder(input).at(-1)?.action).toBe(
+      variant === "full" ? "set" : "hold",
+    );
+  },
+);
+it("GAP-008 calibrated prediction cannot bypass observed dwell on the opposite side", () => {
+  const input = base();
+  input.sensor = reading(23.1);
+  input.dwellMinutes = 0;
+  input.trend = {
+    ...insufficient(),
+    status: "calibrated",
+    horizonMinutes: 30,
+    intervalC: { minC: 19.9, maxC: 21.3 },
+  };
+  expect(CandidateBuilder(input)).toHaveLength(1);
+});
+it("GAP-008 P90 rejects a minority of large errors even when MAE improves", () => {
+  const points = Array.from({ length: 30 }, (_, i) => ({
+    issuedAt: i * 30 * MINUTE,
+    dueAt: (i + 1) * 30 * MINUTE,
+    actualC: 21,
+    baselineC: 20,
+    predictionC: i < 4 ? 22 : 21,
+    horizonMinutes: 30,
+    intervened: false,
+    confirmedOff: false,
+    kind: "trend_continuation" as const,
+    nightId: String(Math.floor(i / 10)),
+  }));
+  expect(canPromote(points)).toBe(false);
+});
+
+it("GAP-007 unknown delivery never strengthens and hourly limit still applies", () => {
+  const input = base();
+  input.reassertNeeded = true;
+  input.lastCommand = { ...last, result: "outcome_unknown" };
+  expect(CandidateBuilder(input).at(-1)?.desired?.setpointC).toBe(22);
+  input.lastCommand = last;
+  input.commandsLastHour = 2;
+  expect(CandidateBuilder(input)).toHaveLength(1);
+});

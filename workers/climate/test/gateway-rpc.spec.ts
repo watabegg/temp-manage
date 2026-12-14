@@ -41,3 +41,40 @@ it("Climate records gateway_unconfigured from a separate Gateway Worker RPC in G
     });
     expect(V.EventsResponse(events)).toBe(true);
   }));
+
+it("Vite Climate bundle runs Ajv CJS string and date validators in workerd without nodejs_compat", async () => {
+  const { BUNDLED } = env as Env & { BUNDLED: Fetcher };
+  const post = async (path: string, body: unknown) =>
+    (
+      await BUNDLED.fetch("https://home/v1/" + path, {
+        method: "POST",
+        headers: {
+          authorization: "Bearer fixture-only-not-a-real-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      })
+    ).status;
+  expect(
+    await post("device/register", {
+      installEpoch: "bundle",
+      notificationDestination: null,
+    }),
+  ).toBe(200);
+  const pause = {
+    requestId: "bundle_pause",
+    action: "pause",
+    pausedUntil: null,
+    clientCreatedAt: new Date().toISOString(),
+  };
+  expect(await post("control/session", pause)).toBe(200);
+  expect(
+    await post("control/session", { ...pause, clientCreatedAt: "bad" }),
+  ).toBe(400);
+  expect(
+    await post("device/register", {
+      installEpoch: "x".repeat(129),
+      notificationDestination: null,
+    }),
+  ).toBe(400);
+});

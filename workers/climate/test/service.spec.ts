@@ -34,6 +34,7 @@ describe("persistent executor and scheduler faults", () => {
     "sensor failure records a safe reason in jobs and GET /v1/events: %s",
     (error, reason) =>
       harness(async (s, p, c, repo) => {
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
         p.sensor.read = vi.fn(async () => {
           throw error;
         });
@@ -43,6 +44,10 @@ describe("persistent executor and scheduler faults", () => {
           .map((row) => JSON.parse(row.data_json))
           .find((row) => row.code === "sensor_fetch_failed");
         expect(job.reason).toBe(reason);
+        expect(log).toHaveBeenCalledTimes(reason === "rpc_error" ? 1 : 0);
+        expect(JSON.stringify(log.mock.calls)).not.toContain(
+          "arbitrary upstream",
+        );
         const response = await createHomeApp(s).fetch(
           new Request("https://home/v1/events"),
         );
@@ -582,4 +587,448 @@ it("T15 T30 pause revokes permission while keeping a fresh HOME observation dist
     expect(status.presence.observedState).toBe("home");
     expect(status.automationPermission.allowed).toBe(false);
     expect(status.control.paused).toBe(true);
+  }));
+
+it("A-06 C-03 lost response: replay age changes but evidence and expiry stay fixed", () =>
+  harness((s, p, c) => {
+    const before = s.status("a");
+    c.now += 1000;
+    const replay = sync(s, "home", 1, c.now, 1000);
+    expect(replay.recordedEventIds).toContain("event_1");
+    expect(replay.presence.lastEvidence).toEqual(before.presence.lastEvidence);
+    expect(replay.automationPermission).toEqual(before.automationPermission);
+    expect(() => sync(s, "away", 1, c.now, 1000)).toThrow();
+  }));
+it("B-01 expired backlog cannot block fresh forecasts", () =>
+  harness(async (s, p, c, repo) => {
+    for (let i = 0; i < 12; i++) {
+      await s.tick(c.now);
+      c.now += MINUTE;
+    }
+    c.now += 120 * MINUTE;
+    await s.tick(c.now);
+    c.now += 15 * MINUTE;
+    await s.tick(c.now);
+    expect(
+      repo.storage.sql
+        .exec("SELECT id FROM forecasts WHERE actual_c IS NOT NULL")
+        .toArray(),
+    ).toHaveLength(1);
+  }));
+it("B-03 indexed lease recovery avoids reading completed jobs", () =>
+  harness((s, p, c, repo) => {
+    for (let i = 0; i < 100; i++) {
+      repo.job(String(i), String(i), "tick", {});
+      repo.setJob(String(i), "completed");
+    }
+    expect(
+      repo.storage.sql.exec(
+        "UPDATE jobs SET status='failed' WHERE status='running' AND lease_until>0 AND lease_until<=?",
+        c.now,
+      ).rowsRead,
+    ).toBeLessThan(5);
+  }));
+it("B-04 expire saved responses while preserving recent replays", () =>
+  harness((s, p, c, repo) => {
+    repo.saveRequest("old", "hash", { result: "api_accepted" });
+    c.now += 400 * 86400000;
+    repo.saveRequest("new", "hash", { result: "api_accepted" });
+    repo.maintain(c.now);
+    expect(repo.saved("old")).toBeNull();
+    expect(repo.saved("new")).toBeTruthy();
+  }));
+it("B-02 another tick finishes B while A is pending", () =>
+  harness(async (s, p, c, repo) => {
+    const started = pending<void>(),
+      done = pending<"accepted">();
+    p.notifier.send = vi
+      .fn(async () => "accepted" as const)
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return done.promise;
+      });
+    await s.enqueue("notification", { requestId: "one" });
+    c.now += 2 * MINUTE - 1000;
+    await s.enqueue("notification", { requestId: "two" });
+    const tick = s.tick(c.now);
+    await started.promise;
+    c.now += 1000;
+    await s.tick(c.now);
+    done.resolve("accepted");
+    await tick;
+    expect(p.notifier.send).toHaveBeenCalledTimes(2);
+    expect(
+      repo.storage.sql
+        .exec(
+          "SELECT id FROM notifications WHERE status='accepted' AND attempts=1",
+        )
+        .toArray(),
+    ).toHaveLength(2);
+  }));
+it("QA-05 receipt is epoch bound, idempotent and visible in events", () =>
+  harness(async (s, p, c) => {
+    await s.enqueue("notification", { requestId: "test" });
+    await s.tick(c.now);
+    const notificationId = vi.mocked(p.notifier.send).mock.calls[0]![1]
+      .notificationId;
+    const post = (installEpoch = "epoch_test") =>
+      createHomeApp(s).request("/v1/notifications/receipt", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ notificationId, installEpoch }),
+      });
+    expect((await post("other")).status).toBe(409);
+    const ackAt = iso(c.now);
+    expect(await (await post()).json()).toEqual({ notificationId, ackAt });
+    c.now += MINUTE;
+    expect(await (await post()).json()).toEqual({ notificationId, ackAt });
+    expect(s.events({}, "events").items).toContainEqual({
+      type: "notification",
+      data: expect.objectContaining({
+        notificationId,
+        status: "acknowledged",
+        ackAt,
+      }),
+    });
+    s.register({ installEpoch: "new", notificationDestination: null }, "new");
+    expect((await post("new")).status).toBe(409);
+  }));
+it("QA-06 only coarse location is accepted and supplied to weather, never to AI", () =>
+  harness(async (s, p, c, repo) => {
+    const put = (latitude: number | null) =>
+      createHomeApp(s).request("/v1/settings", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          expectedVersion: repo.settings().version,
+          clientCreatedAt: iso(c.now),
+          settings: {
+            ...repo.settings().values,
+            weatherLocation:
+              latitude === null ? null : { latitude, longitude: 139.76 },
+          },
+        }),
+      });
+    expect((await put(35.681)).status).toBe(400);
+    expect((await put(35.68)).status).toBe(200);
+    await s.tick(c.now);
+    expect(p.weather.read).toHaveBeenCalledWith(expect.anything(), {
+      latitude: 35.68,
+      longitude: 139.76,
+    });
+    expect(
+      repo.storage.sql.exec("SELECT input_snapshot FROM decisions").one()
+        .input_snapshot,
+    ).not.toContain("weatherLocation");
+    expect((await put(null)).status).toBe(200);
+    c.now += MINUTE;
+    await s.tick(c.now);
+    expect(p.weather.read).toHaveBeenLastCalledWith(expect.anything(), null);
+  }));
+it("GAP-009 paused review includes evidence and gate", () =>
+  harness(async (s, p, c, repo) => {
+    repo.mutate((r) => {
+      r.control.paused = true;
+    });
+    await s.tick(c.now);
+    expect(s.events({}, "events").items).toContainEqual({
+      type: "decision",
+      data: expect.objectContaining({
+        gate: "paused",
+        executable: false,
+        temperatureC: 19,
+        sensorAgeMs: 0,
+        band: { minC: 20, maxC: 23 },
+      }),
+    });
+  }));
+it("GAP-010 repeated away retains episode start", () =>
+  harness((s, p, c) => {
+    sync(s, "away", 2, c.now);
+    const startedAt = iso(c.now);
+    c.now += MINUTE;
+    sync(s, "away", 3, c.now);
+    expect(s.status("status").presence.awayEpisode).toEqual({
+      id: "event_2",
+      startedAt,
+    });
+  }));
+it("GAP-012 latest provider", () =>
+  harness(async (s, p, c) => {
+    await s.tick(c.now);
+    expect(s.status("status").diagnostics.lastDecisionProvider).toBe("rules");
+  }));
+it.each(["heat", "cool"] as const)(
+  "GAP-007 persistent %s need after accepted ON strengthens once",
+  (season) =>
+    harness(
+      async (s, p, c, repo) => {
+        const cool = season === "cool";
+        repo.updateSettings({ ...repo.settings().values, season }, 2);
+        repo.mutate((r) => {
+          r.events.temperatureSide = cool ? "high" : "low";
+        });
+        p.sensor.read = async () => reading(cool ? 28 : 19, c.now);
+        await s.tick(c.now);
+        for (let i = 0; i < 10; i++) {
+          c.now += MINUTE;
+          if (i === 9) await s.enqueue("evaluate", { requestId: "again" });
+          await s.tick(c.now);
+        }
+        expect(
+          vi.mocked(p.ac.send).mock.calls.map((call) => call[1].setpointC),
+        ).toEqual(cool ? [27, 26] : [22, 23]);
+      },
+      { ACTUATION_MODE: "live" },
+    ),
+);
+it.each([true, false])("GAP-019 real usage available=%s", (known) =>
+  harness(async (s, p, c, repo) => {
+    Object.assign(s.env, {
+      OPENAI_API_KEY: "fake",
+      OPENAI_OUTPUT_MICRO_USD_PER_MILLION: "2000000",
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        usage: known ? { input_tokens: 10, output_tokens: 4 } : undefined,
+        status: "incomplete",
+      }),
+    );
+    await s.tick(c.now);
+    const d = repo.runtime().daily;
+    expect(d.costMicroUsd).toBe(known ? 18 : 0);
+    if (known) expect(d.reservedCostMicroUsd).toBe(0);
+    else expect(d.reservedCostMicroUsd).toBeGreaterThan(0);
+    c.now += 86400000;
+    s.status("next");
+    expect(repo.runtime().daily.reservedCostMicroUsd).toBe(0);
+  }),
+);
+
+it.each(["valid", "overlap", "poor", "intervention", "two nights"])(
+  "GAP-008 30-minute temporal holdout: %s",
+  (variant) =>
+    harness(async (s, p, c, repo) => {
+      for (let i = 0; i < 60; i++) {
+        const issued =
+          BASE -
+          (6 - Math.floor(i / 10)) * 86400000 +
+          (i % 10) * (variant === "overlap" ? 5 : 35) * MINUTE;
+        const at = iso(issued),
+          due = iso(issued + 30 * MINUTE),
+          slope = (i % 2 ? 1 : -1) * 0.02;
+        const nightId =
+          variant === "two nights" ? String(i % 2) : at.slice(0, 10);
+        const f = {
+          id: "point_" + i,
+          issuedAt: at,
+          dueAt: due,
+          horizonMinutes: 30,
+          kind: "trend_continuation",
+          status: "heuristic",
+          temperatureC: 20 + slope * 30,
+          intervened: variant === "intervention" && i >= 30,
+          evaluatedAt: due,
+        };
+        repo.storage.sql.exec(
+          "INSERT INTO forecasts VALUES(?,?,?,?,?,?,?,?)",
+          f.id,
+          at,
+          due,
+          JSON.stringify(f),
+          JSON.stringify({ nightId, trend: { slopeCPerMinute: slope } }),
+          20,
+          variant === "poor" && i >= 30 ? 20 : 20 + slope * 20,
+          due,
+        );
+      }
+      for (let i = 25; i > 0; i--) {
+        const at = c.now - i * MINUTE;
+        repo.sensor(Math.floor(at / MINUTE), reading(19 + i * 0.02, at));
+      }
+      await s.tick(c.now);
+      const models = repo.storage.sql
+        .exec<{ data_json: string }>("SELECT data_json FROM prediction_models")
+        .toArray();
+      expect(models).toHaveLength(variant === "valid" ? 1 : 0);
+      if (variant !== "valid") return;
+      expect(V.PredictionModel(JSON.parse(models[0]!.data_json))).toBe(true);
+      const f = JSON.parse(
+        repo.storage.sql
+          .exec<{ data_json: string }>(
+            "SELECT data_json FROM forecasts ORDER BY due_at DESC LIMIT 1",
+          )
+          .one().data_json,
+      );
+      expect(f.status).toBe("calibrated");
+      expect(f.temperatureC).toBeCloseTo(18.6);
+      expect(f.intervalC).not.toBeNull();
+      expect(V.Forecast(f)).toBe(true);
+      expect(
+        repo.storage.sql
+          .exec(
+            "SELECT * FROM forecast_metrics WHERE json_extract(data_json,'$.calibrationVersion') IS NOT NULL",
+          )
+          .toArray(),
+      ).toHaveLength(1);
+    }),
+);
+
+it("GAP-009 cancelled inference cannot describe a dispatched action", () =>
+  harness(async (s, p, c, repo) => {
+    Object.assign(s.env, {
+      AI: {
+        run: async () => {
+          repo.mutate((r) => {
+            r.revision++;
+            r.control.paused = true;
+          });
+          return {
+            response: JSON.stringify({
+              candidateId: "set",
+              reasonCode: "comfort_risk",
+              reasonJa: "暖房を開始します。",
+            }),
+          };
+        },
+      },
+    });
+    await s.tick(c.now);
+    expect(s.events({}, "evt").items).toContainEqual({
+      type: "decision",
+      data: expect.objectContaining({
+        gate: "cancelled",
+        action: "hold",
+        executable: false,
+        reasonJa: expect.stringContaining("見送り"),
+      }),
+    });
+    expect(p.ac.send).not.toHaveBeenCalled();
+  }));
+it("QA-05 receipt before send completion survives the late FCM response", () =>
+  harness(async (s, p, c) => {
+    await s.enqueue("notification", { requestId: "test" });
+    p.notifier.send = async (_, n) => {
+      s.receipt({
+        installEpoch: "epoch_test",
+        notificationId: n.notificationId,
+      });
+      return "accepted";
+    };
+    await s.tick(c.now);
+    expect(s.events({}, "test").items).toContainEqual({
+      type: "notification",
+      data: expect.objectContaining({
+        status: "acknowledged",
+        sentAt: iso(c.now),
+        ackAt: iso(c.now),
+      }),
+    });
+  }));
+it("QA-06 weather URL uses coarse settings only, null suppresses even legacy fallback", () =>
+  harness(async (s, p, c) => {
+    const port = weatherPort(s.env),
+      signal = new AbortController().signal;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        current: {
+          time: "2026-12-14T15:00",
+          temperature_2m: 4,
+          relative_humidity_2m: 41,
+        },
+        hourly: { time: ["2026-12-14T16:00"], temperature_2m: [5] },
+      }),
+    );
+    expect(
+      (await port.read(signal, { latitude: 35.68, longitude: 139.76 }))
+        ?.temperatureC,
+    ).toBe(4);
+    const url = new URL(String(fetchSpy.mock.calls[0]![0]));
+    expect(url.searchParams.get("latitude")).toBe("35.68");
+    expect(url.searchParams.get("longitude")).toBe("139.76");
+    Object.assign(s.env, { WEATHER_LATITUDE: "35", WEATHER_LONGITUDE: "139" });
+    expect(await port.read(signal, null)).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  }));
+it("B-04 saved result expires with preparation even if completion was delayed", () =>
+  harness(async (s, p, c, repo) => {
+    const prepared = c.now;
+    p.ac.send = async () => {
+      c.now += 1000;
+      return "api_accepted";
+    };
+    const cmd = await s.manual(
+      {
+        installEpoch: "epoch_test",
+        clientCreatedAt: iso(c.now),
+        desiredState: off,
+      },
+      "ttl",
+      "req",
+    );
+    repo.maintain(prepared + 365 * 86400000 + 1);
+    expect(repo.command(cmd.commandId)).toBeNull();
+    expect(repo.saved("epoch_test:commands:ttl")).toBeNull();
+  }));
+it("GAP-011 1001 records resume after throttling; GAP-013 events cursor crosses 50", () =>
+  harness((s, p, c, repo) => {
+    // The harness already recorded one presence event.
+    for (let i = 0; i < 1000; i++)
+      repo.decision(
+        {
+          decisionId: "d" + i,
+          at: iso(c.now - i),
+          provider: "rules",
+          reasonCode: "stable",
+          reasonJa: "維持",
+          action: "hold",
+          controlRevision: 1,
+        },
+        {},
+        null,
+        "validated",
+        {},
+      );
+    const page1 = s.events({}, "e"),
+      page2 = s.events({ cursor: page1.nextCursor! }, "e");
+    expect(page2.items[0]?.data).toMatchObject({ decisionId: "d50" });
+    const query = {
+      from: iso(c.now - 2000),
+      to: iso(c.now + 1),
+      format: "json" as const,
+    };
+    const first = s.export(query, "x").page;
+    expect(first.records).toHaveLength(1000);
+    const next = { ...query, cursor: first.nextCursor! };
+    expect(() => s.export(next, "y")).toThrow();
+    c.now += 1000;
+    const last = s.export(next, "z").page;
+    expect(last.records).toHaveLength(1);
+    expect(last.nextCursor).toBeNull();
+  }));
+
+it("GAP-019 late usage cannot consume a new UTC day's reservation", () =>
+  harness(async (s, p, c, repo) => {
+    Object.assign(s.env, { OPENAI_API_KEY: "fake" });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      c.now += 86400000;
+      s.status("new_day");
+      repo.mutate((r) => {
+        r.daily.reservedCostMicroUsd = 700;
+        r.daily.reservedTokens = 700;
+      });
+      return Response.json({
+        usage: { input_tokens: 10, output_tokens: 5 },
+        status: "incomplete",
+      });
+    });
+    await s.tick(c.now);
+    expect(repo.runtime().daily).toMatchObject({
+      reservedCostMicroUsd: 700,
+      reservedTokens: 700,
+      costMicroUsd: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+    });
   }));

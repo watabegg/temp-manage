@@ -54,12 +54,15 @@ export function sensorPort(env: Pick<Env, "GATEWAY">): SensorPort {
 }
 export function weatherPort(env: Env): WeatherPort {
   return {
-    async read(signal): Promise<Weather | null> {
-      const lat = Number(env.WEATHER_LATITUDE),
-        lon = Number(env.WEATHER_LONGITUDE);
+    async read(signal, location): Promise<Weather | null> {
+      if (location === null) return null;
+      const lat = location?.latitude ?? Number(env.WEATHER_LATITUDE),
+        lon = location?.longitude ?? Number(env.WEATHER_LONGITUDE);
       if (
-        !env.WEATHER_LATITUDE?.trim() ||
-        !env.WEATHER_LONGITUDE?.trim() ||
+        (!location &&
+          (!env.WEATHER_LATITUDE?.trim() || !env.WEATHER_LONGITUDE?.trim())) ||
+        lat !== Number(lat.toFixed(2)) ||
+        lon !== Number(lon.toFixed(2)) ||
         !Number.isFinite(lat) ||
         !Number.isFinite(lon) ||
         Math.abs(lat) > 90 ||

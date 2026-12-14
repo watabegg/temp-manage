@@ -14,6 +14,7 @@ export const routes: Record<string, string> = {
   "GET /v1/series": "getSeries",
   "GET /v1/events": "getEvents",
   "POST /v1/evaluate": "enqueueEvaluation",
+  "POST /v1/notifications/receipt": "recordNotificationReceipt",
   "POST /v1/notifications/test": "testNotification",
   "POST /v1/feedback": "createFeedback",
   "GET /v1/export": "exportData",
@@ -26,6 +27,14 @@ export function knownRoute(method: string, path: string): boolean {
 }
 export function invariants(operation: string, body: unknown): boolean {
   if (operation === "updateSettings" && V.SettingsUpdateRequest(body)) {
+    const location = body.settings.weatherLocation;
+    if (
+      location &&
+      [location.latitude, location.longitude].some(
+        (v) => Number(v.toFixed(2)) !== v,
+      )
+    )
+      return false;
     if (body.settings.sleep.start === body.settings.sleep.end) return false;
     for (const season of ["heat", "cool"] as const)
       for (const period of ["day", "sleep"] as const) {
@@ -143,6 +152,10 @@ export function createHomeApp(home: HomeService) {
           ),
           { status: 202 },
         );
+      }
+      if (operation === "recordNotificationReceipt") {
+        if (!V.JobsReceiptRequest(body)) invalid();
+        return Response.json(home.receipt(body));
       }
       if (operation === "createFeedback") {
         if (!V.FeedbackRequest(body)) invalid();

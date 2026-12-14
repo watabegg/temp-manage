@@ -74,6 +74,36 @@
         },
         "remindWhenUnknown": {
           "type": "boolean"
+        },
+        "weatherLocation": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "latitude": {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90,
+                  "multipleOf": 0.01
+                },
+                "longitude": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180,
+                  "multipleOf": 0.01
+                }
+              },
+              "required": [
+                "latitude",
+                "longitude"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "本人が外部気象サービスへの提供に同意し端末で小数2桁に丸めた概略位置のみ。省略は維持、null は解除。"
         }
       },
       "required": [

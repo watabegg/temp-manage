@@ -35,10 +35,7 @@ export default class Gateway extends WorkerEntrypoint<Env> {
       // RPC transports only this allowlisted code, never upstream errors or credentials.
       const reason = sensorFailureReason(error);
       if (reason === "rpc_error")
-        console.error("sensor_unexpected", {
-          name: error instanceof Error ? error.name : typeof error,
-          message: error instanceof Error ? error.message.slice(0, 160) : "",
-        });
+        console.error("sensor_unexpected", { component: "gateway", reason });
       return { ok: false, reason };
     }
   }

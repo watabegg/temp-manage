@@ -1,0 +1,26 @@
+{
+  "operationId": "recordNotificationReceipt",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token",
+      "Content-Type": "application/json"
+    },
+    "path": {},
+    "query": {},
+    "body": {
+      "installEpoch": "epoch_test",
+      "notificationId": "notification_test"
+    }
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "notificationId": "notification_test",
+      "ackAt": "2026-12-14T12:00:00Z"
+    }
+  },
+  "responseValid": true
+}

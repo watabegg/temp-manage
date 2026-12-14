@@ -17,7 +17,7 @@ if (lint.status !== 0) process.exit(lint.status ?? 1);
 
 const api = YAML.parse(fs.readFileSync(path.join(root, 'openapi.yaml'), 'utf8'));
 // 条件分岐のproperties/requiredは親のtypeを継承するためstrictTypesだけ無効化する。
-const ajv = new Ajv2020({ allErrors: true, strict: true, strictTypes: false });
+const ajv = new Ajv2020({ allErrors: true, strict: true, strictTypes: false, multipleOfPrecision: 9 });
 addFormats(ajv);
 const schemaFiles = fs.readdirSync(path.join(root, 'schemas')).filter((f) => f.endsWith('.json')).sort();
 
@@ -63,13 +63,13 @@ for (const [url, methods] of Object.entries(api.paths)) {
     operations.set(operation.operationId, { url, method, operation });
   }
 }
-assert.equal(operations.size, 15, '§11の15操作');
+assert.equal(operations.size, 16, '§11と通知表示報告');
 assert.deepEqual([...operations.values()].map(({ url, method }) => `${method.toUpperCase()} ${url}`).sort(), [
   'GET /healthz', 'GET /v1/status', 'GET /v1/series', 'GET /v1/events',
   'GET /v1/settings', 'PUT /v1/settings', 'POST /v1/device/register',
   'POST /v1/presence/sync', 'POST /v1/control/session', 'POST /v1/commands',
   'GET /v1/commands/{commandId}', 'POST /v1/evaluate', 'POST /v1/notifications/test',
-  'POST /v1/feedback', 'GET /v1/export',
+  'POST /v1/notifications/receipt', 'POST /v1/feedback', 'GET /v1/export',
 ].sort());
 let compileId = 0;
 const cache = new Map();

@@ -51,6 +51,38 @@
         "status"
       ],
       "description": "durable enqueue済み。実際の評価完了/端末表示成功ではない。"
+    },
+    "ReceiptRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "installEpoch": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "notificationId": {
+          "$ref": "common.json#/$defs/Id"
+        }
+      },
+      "required": [
+        "installEpoch",
+        "notificationId"
+      ]
+    },
+    "ReceiptResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "notificationId": {
+          "$ref": "common.json#/$defs/Id"
+        },
+        "ackAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "notificationId",
+        "ackAt"
+      ]
     }
   }
 }

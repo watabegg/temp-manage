@@ -51,25 +51,26 @@ export function predict(
       if (dt >= 5) slopes.push((b.temperatureC - a.temperatureC) / dt);
     }
   const slope = Math.max(-0.1, Math.min(0.1, median(slopes)));
-  const recent = rows.filter(
-    (r) => Date.parse(r.fetchedAt) >= Date.parse(last.fetchedAt) - 5 * MINUTE,
-  );
-  const recentSlope =
-    recent.length >= 5
-      ? (last.temperatureC - recent[0]!.temperatureC) /
-        Math.max(
-          1,
-          (Date.parse(last.fetchedAt) - Date.parse(recent[0]!.fetchedAt)) /
-            MINUTE,
-        )
-      : 0;
+  // Count actual elapsed time; missing minutes and reversals break continuity.
+  let sustainedMinutes = 0;
+  for (let i = rows.length - 1; i > 0; i--) {
+    const a = rows[i - 1]!,
+      b = rows[i]!;
+    const dt = Date.parse(b.fetchedAt) - Date.parse(a.fetchedAt);
+    if (dt > 1.5 * MINUTE || slope * (b.temperatureC - a.temperatureC) < 0)
+      break;
+    if (slope * (last.temperatureC - a.temperatureC) > 0)
+      sustainedMinutes =
+        (Date.parse(last.fetchedAt) - Date.parse(a.fetchedAt)) / MINUTE;
+    if (sustainedMinutes >= 5) break;
+  }
   return {
     status: "heuristic",
     kind: "trend_continuation",
     windowMinutes: window,
     coverage,
     slopeCPerMinute: slope,
-    sustainedMinutes: slope * recentSlope > 0 ? 5 : 0,
+    sustainedMinutes,
     prediction15C: Math.max(
       -50,
       Math.min(

@@ -33,7 +33,10 @@ export interface AcPort {
 }
 export interface WeatherPort {
   // null means deliberately unconfigured, not an upstream failure.
-  read(signal: AbortSignal): Promise<DTO.Weather | null>;
+  read(
+    signal: AbortSignal,
+    location: DTO.SettingsValues["weatherLocation"],
+  ): Promise<DTO.Weather | null>;
 }
 export interface Notifier {
   send(
@@ -75,6 +78,7 @@ export type Trend = {
   slopeCPerMinute: number;
   sustainedMinutes: number;
   prediction15C: number | null;
+  prediction30C?: number;
   intervalC: { minC: number; maxC: number } | null;
   confirmedOff: boolean;
   horizonMinutes: number;

@@ -1,22 +1,24 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { build } from "vite";
-const gatewayBuild = await build({
-  configFile: false,
-  envDir: false,
-  logLevel: "error",
-  build: {
-    write: false,
-    minify: false,
-    lib: { entry: "../switchbot-gateway/src/index.ts", formats: ["es"] },
-    rollupOptions: { external: ["cloudflare:workers"] },
-  },
-});
-const gatewayOutput = Array.isArray(gatewayBuild)
-  ? gatewayBuild[0]
-  : gatewayBuild;
-if (!("output" in gatewayOutput)) throw new Error("Expected Gateway bundle");
-const gatewayScript = gatewayOutput.output[0].code;
+async function bundle(entry: string) {
+  const buildResult = await build({
+    configFile: false,
+    envDir: false,
+    logLevel: "error",
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry, formats: ["es"] },
+      rollupOptions: { external: ["cloudflare:workers"] },
+    },
+  });
+  const output = Array.isArray(buildResult) ? buildResult[0] : buildResult;
+  if (!("output" in output)) throw new Error("Expected Worker bundle");
+  return output.output[0].code;
+}
+const gatewayScript = await bundle("../switchbot-gateway/src/index.ts");
+const climateScript = await bundle("./src/index.ts");
 export default defineConfig({
   envDir: false,
   plugins: [
@@ -28,10 +30,25 @@ export default defineConfig({
         compatibilityFlags: ["nodejs_compat"],
         durableObjects: { HOME: { className: "Home", useSQLite: true } },
         serviceBindings: {
+          BUNDLED: "bundled",
           GATEWAY: "gateway",
           UNCONFIGURED_GATEWAY: "unconfigured-gateway",
         },
         workers: [
+          {
+            name: "bundled",
+            modules: true,
+            script: climateScript,
+            compatibilityDate: "2026-12-08",
+            bindings: {
+              APP_TOKEN: "fixture-only-not-a-real-token",
+              RELEASE_ID: "bundle-test",
+            },
+            durableObjects: { HOME: { className: "Home", useSQLite: true } },
+            outboundService: () => {
+              throw new Error("Unexpected outbound request");
+            },
+          },
           {
             name: "gateway",
             modules: true,

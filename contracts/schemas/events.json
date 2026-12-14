@@ -53,6 +53,46 @@
         },
         "controlRevision": {
           "$ref": "common.json#/$defs/Counter"
+        },
+        "temperatureC": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/TemperatureC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "band": {
+          "$ref": "settings.json#/$defs/Band"
+        },
+        "sensorAgeMs": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/Counter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gate": {
+          "type": "string",
+          "enum": [
+            "validated",
+            "cancelled",
+            "paused",
+            "permission",
+            "monitor",
+            "cooldown",
+            "shadow",
+            "disarmed",
+            "busy"
+          ]
+        },
+        "executable": {
+          "type": "boolean"
         }
       },
       "required": [

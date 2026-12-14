@@ -126,13 +126,19 @@ export class FcmNotifier implements Notifier {
             body: JSON.stringify({
               message: {
                 fid: destination,
-                notification: {
-                  title: "空調の確認",
-                  body: notification.messageJa,
-                },
                 data: {
+                  kind: notification.kind,
+                  title:
+                    notification.kind === "test"
+                      ? "テスト通知"
+                      : notification.kind === "away_reminder"
+                        ? "外出から1時間です"
+                        : "空調の確認",
+                  body: notification.messageJa,
                   notificationId: notification.notificationId,
-                  awayEpisodeId: notification.awayEpisodeId ?? "",
+                  ...(notification.awayEpisodeId
+                    ? { awayEpisodeId: notification.awayEpisodeId }
+                    : {}),
                   expiresAt: notification.expiresAt,
                 },
                 android: {
@@ -151,11 +157,6 @@ export class FcmNotifier implements Notifier {
                     ) + "s",
                   collapse_key:
                     notification.awayEpisodeId ?? notification.notificationId,
-                  notification: {
-                    tag:
-                      notification.awayEpisodeId ?? notification.notificationId,
-                    channel_id: "climate_alerts",
-                  },
                 },
               },
             }),

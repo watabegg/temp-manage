@@ -48,6 +48,8 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     excess = season === "heat" ? t > band.maxC : t < band.minC;
   const tr = i.trend;
   const predictive =
+    !need &&
+    !excess &&
     tr.kind === "trend_continuation" &&
     ((tr.status === "heuristic" &&
       tr.windowMinutes >= 20 &&
@@ -97,7 +99,13 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
       ? last.desiredState.setpointC
       : seed;
   // Same setting reassertions are allowed. Strengthening needs an independently observed later need.
-  if (i.reassertNeeded && need && last?.result === "api_accepted")
+  if (
+    i.reassertNeeded &&
+    need &&
+    last?.result === "api_accepted" &&
+    last.desiredState.power === "on" &&
+    last.desiredState.mode === season
+  )
     setpoint += season === "heat" ? 1 : -1;
   const cap = i.capability;
   setpoint = Math.max(
@@ -105,7 +113,9 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     Math.min(cap.maxC, Math.round(setpoint / cap.stepC) * cap.stepC),
   );
   if (
-    last?.desiredState.power === "on" &&
+    action === "set" &&
+    last?.desiredState.mode === season &&
+    last.desiredState.power === "on" &&
     Math.abs(setpoint - last.desiredState.setpointC) > 1
   )
     return candidates;

@@ -390,6 +390,37 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/jobs.json#/$defs/NotificationTestRequest
+  /v1/notifications/receipt:
+    post:
+      operationId: recordNotificationReceipt
+      summary: 端末での通知表示報告を記録
+      tags:
+        - device
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/jobs.json#/$defs/ReceiptResponse
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      description: 登録端末の表示報告。初回受信時刻を返す。タップや既読を意味しない。
+      requestBody:
+        required: true
+        description: "UTF-8 JSON、最大128 KiB。Content-Type: application/json。"
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/jobs.json#/$defs/ReceiptRequest
   /v1/feedback:
     post:
       operationId: createFeedback
