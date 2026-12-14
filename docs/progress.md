@@ -31,3 +31,10 @@
 - 「指示を変更」(手動ON/設定変更) は §10.4 に基づき在宅許可時のみ有効で残す。
 - 朝の記録は空調操作でないため端末保存→後送を許可（ADR化）。
 - 未作成フレーム（shadow ホーム、モード選択、export、ライセンス）は実装時に ui-spec に従う。
+
+## UI 基準の変更（2026-12-15）
+- ユーザーが fable 版の品質に不満 → 同じ依頼で Codex gpt-6.3-astra / xhigh に再作成させた（docs/ui-astra/, 27画面, 191キー）。
+- オーケストレータが全画面を確認し、astra 版を UI の正本に採用。docs/ui/（fable 版）は比較用に残す。
+- 日本語コピーは astra のキーで Gemini (gemini-4-neon-high) に再作成 → docs/ui-astra/copy-ja.md。
+- 実装時の注意: 履歴画面の英字理由コード（within_band 等）は通常画面では日本語ラベルにし、生コードは診断へ（§15.3）。
+- Android レーン完了後、画面を docs/ui-astra に合わせる追加タスクを Codex に出す。
