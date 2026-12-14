@@ -85,3 +85,10 @@
 - 修正はリスト化の後 gpt-6.3-astra medium に実施させる（ユーザー提案）。
 - OpenAI キー: PC Chrome 拡張が未接続のため、Codex のブラウザ操作で作成中（.orch/openai-key.md）。値は ~/.config/room-climate/openai-key に直接保存、非表示。
 - レビュー Lane C 完了: high 2 / medium 5（docs/reviews/lane-C.md）。
+
+## ユーザー決定（2026-12-15 06:40）
+- アプリ名: Temp Manage（applicationId は dev.roomclimate のまま）。
+- アイコン: 自作・生成しない。Google Material Symbols Rounded を取得して使用（ランチャーは thermostat を #0E6668 背景に）。docs/brand/ の生成アイコン案は不採用。
+- 説明的 UI を全画面で削減、設定画面は標準設定アプリ型のリストに作り直す。
+- 以降は任せる（ユーザー就寝）。修正 → 独立レビュー → 再デプロイ → 実機再導入・QA まで自走する。
+- 修正レーン: gpt-6.3-astra medium（Backend: .orch/fix-backend.md、Android: .orch/fix-android.md）。
