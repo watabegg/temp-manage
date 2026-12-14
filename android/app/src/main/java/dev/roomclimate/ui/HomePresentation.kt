@@ -52,7 +52,10 @@ fun permissionLive(status: Status, now: Instant) = status.automationPermission.a
     EventsNotificationStatus.expired -> R.string.notification_expired
 }
 
-fun recentEvents(events: List<EventsItem>) = events.sortedByDescending { Instant.parse(eventTime(it)) }.take(3)
+fun recentEvents(events: List<EventsItem>) = events.filter {
+    it !is EventsItem.Notification || it.data.status == EventsNotificationStatus.accepted ||
+        it.data.status == EventsNotificationStatus.acknowledged
+}.sortedByDescending { Instant.parse(eventTime(it)) }.take(3)
 fun historyEvents(events: List<EventsItem>,filter: Int) = events.filter { when(filter) {
     1 -> it is EventsItem.Command
     2 -> it is EventsItem.Decision && it.data.action == EventsDecisionAction.hold

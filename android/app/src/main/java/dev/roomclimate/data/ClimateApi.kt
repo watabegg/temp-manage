@@ -29,7 +29,7 @@ class ClimateApi(
         .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
 ) {
     suspend fun raw(method: String, path: String, body: String? = null, key: String? = null,
-                    query: Map<String,String> = emptyMap()): String = withContext(Dispatchers.IO) {
+                    query: Map<String,String> = emptyMap(), onHeaders: (Headers)->Unit = {}): String = withContext(Dispatchers.IO) {
         val token = bearer() ?: throw ApiException(401,null)
         val url = endpoint().toHttpUrl().newBuilder().encodedPath(path).apply { query.forEach { (k,v)->addQueryParameter(k,v) } }.build()
         val request = Request.Builder().url(url).header("Authorization","Bearer $token").apply {
@@ -39,10 +39,12 @@ class ClimateApi(
         client.newCall(request).execute().use { response ->
             val text = response.body?.string() ?: throw IOException("Empty response")
             if (!response.isSuccessful) throw ApiException(response.code,runCatching { Wire.decodeFromString<Error>(text) }.getOrNull())
+            onHeaders(response.headers)
             text
         }
     }
-    suspend fun status(): Status = Wire.decodeFromString(raw("GET","/v1/status"))
+    suspend fun status(onSensorFailure: (String?)->Unit = {}): Status =
+        Wire.decodeFromString(raw("GET","/v1/status") { onSensorFailure(it["X-Sensor-Failure"]) })
     suspend fun settings(): SettingsResponse = Wire.decodeFromString(raw("GET","/v1/settings"))
     suspend fun register(body: DeviceRegisterRequest): DeviceRegisterResponse = Wire.decodeFromString(raw("POST","/v1/device/register",Wire.encodeToString(body)))
     suspend fun presence(body: PresenceSyncRequest): PresenceSyncResponse = Wire.decodeFromString(raw("POST","/v1/presence/sync",Wire.encodeToString(body)))

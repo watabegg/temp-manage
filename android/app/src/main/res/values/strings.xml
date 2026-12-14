@@ -231,6 +231,7 @@
   <string name="diag_key_last_tick" formatted="false">lastTickAt</string>
   <string name="diag_key_control_revision" formatted="false">controlRevision</string>
   <string name="diag_key_mode_armed" formatted="false">mode / armed</string>
+  <string name="diag_key_sensor_failure">sensor_fetch_failed</string>
   <string name="diag_key_last_sensor_fetch" formatted="false">lastSensorFetchAt</string>
   <string name="diag_key_sensor_ts_quality" formatted="false">sensorTimestampQuality</string>
   <string name="diag_key_last_weather" formatted="false">lastWeatherAt</string>
@@ -304,7 +305,7 @@
   <string name="chart_band_summary">快適帯%1$s度から%2$s度。</string>
   <string name="chart_period">%1$s – %2$s</string>
   <string name="morning_offline_local">通信が回復したら記録を送信します。</string>
-  <string name="notification_connection">接続の確認</string>
+  <string name="notification_sensor_failure">温湿度計の接続エラー</string>
   <string name="notification_expired">期限切れ</string>
   <string name="notification_failed">送信失敗</string>
   <string name="notification_pending">送信待ち</string>

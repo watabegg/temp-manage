@@ -57,6 +57,7 @@ import java.time.Instant
     }
     HorizontalDivider(Modifier.padding(horizontal=20.dp))
     DiagnosticSection(R.string.diag_group_sensor) {
+        state.sensorFailure?.let { DiagnosticValue(R.string.diag_key_sensor_failure,it) }
         DiagnosticValue(R.string.diag_key_last_sensor_fetch,localTime(diag?.lastSensorFetchAt))
         DiagnosticValue(R.string.diag_key_sensor_ts_quality,status?.sensor?.measuredAt?.let(::localTime) ?: stringResource(R.string.measurement_unknown))
         DiagnosticValue(R.string.diag_key_last_weather,localTime(diag?.lastWeatherAt))

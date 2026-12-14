@@ -133,7 +133,7 @@ export class FcmNotifier implements Notifier {
                       ? "テスト通知"
                       : notification.kind === "away_reminder"
                         ? "外出から1時間です"
-                        : "空調の確認",
+                        : "温湿度計の接続エラー",
                   body: notification.messageJa,
                   notificationId: notification.notificationId,
                   ...(notification.awayEpisodeId

@@ -13,7 +13,7 @@ data class ClimateState(val status: Status? = null, val settings: SettingsRespon
     val trend:TrendEvents?=null, val awaySeries:SeriesResponse?=null, val series: SeriesResponse? = null, val events: List<EventsItem> = emptyList(), val nextCursor: String? = null,
     val connected: Boolean = false, val busy: Boolean = false, val authRequired: Boolean = false,
     val uncertainMutation: Boolean = false, val errorCode: String? = null, val notice: Notice? = null,
-    val updatedAt: String? = null, val seriesUpdatedAt: String? = null, val eventsUpdatedAt: String? = null, val command: CommandRecord? = null, val unresolvedCommands: Int = 0)
+    val updatedAt: String? = null, val seriesUpdatedAt: String? = null, val eventsUpdatedAt: String? = null, val command: CommandRecord? = null, val unresolvedCommands: Int = 0, val sensorFailure: String? = null)
 enum class Notice { ACKNOWLEDGED, REQUEST_QUEUED, FEEDBACK_SAVED, FEEDBACK_LOCAL, HOME_SAVED, EXPORTED }
 fun canSendManual(state: ClimateState, on: Boolean, serverNow: Instant?): Boolean =
     state.connected && !state.busy && !state.authRequired && !state.uncertainMutation && serverNow != null &&
@@ -63,7 +63,10 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
     }
     suspend fun refresh() { runCatching { refreshOrThrow() }.onFailure { failure(it,false) } }
     private suspend fun refreshOrThrow() = refreshLock.withLock {
-        val sent=clock.elapsedMs(); val status=api.status(); val received=clock.elapsedMs()
+        var sensorFailure: String? = null
+        val sent=clock.elapsedMs()
+        val status=api.status { sensorFailure=it }
+        val received=clock.elapsedMs()
         val settings=api.settings().also { it.settings.validate() }
         require(settings.version == status.settingsVersion || settings.controlRevision >= status.controlRevision)
         if(status.controlRevision < (mutable.value.status?.controlRevision ?: 0)) return@withLock
@@ -73,7 +76,7 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         db.dao().cache(CacheRow("status",Wire.encodeToString(status),now))
         db.dao().cache(CacheRow("settings",Wire.encodeToString(settings),now))
         val unresolved=db.dao().unresolved().size
-        mutable.update { it.copy(status=status,settings=settings,connected=true,authRequired=false,
+        mutable.update { it.copy(status=status,sensorFailure=sensorFailure,settings=settings,connected=true,authRequired=false,
             uncertainMutation=false,errorCode=null,updatedAt=now,unresolvedCommands=unresolved) }
     }
     private suspend fun intentTime(): String {

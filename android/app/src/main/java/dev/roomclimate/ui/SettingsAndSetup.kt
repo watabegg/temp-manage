@@ -323,6 +323,7 @@ fun modeLabel(mode: CommonMode?) = when(mode){CommonMode.auto->R.string.settings
     SetupProgress(step)
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if(step==1)Text(stringResource(R.string.setup_home_heading),Modifier.padding(horizontal=20.dp,vertical=8.dp),style=MaterialTheme.typography.titleMedium)
             content()
         }
         Column(Modifier.padding(horizontal=20.dp,vertical=8.dp)) {

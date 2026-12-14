@@ -12,6 +12,19 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class ApiTransportTest {
+    @Test fun statusReportsSensorFailureAndClearsItOnRecovery() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            val api=ClimateApi({server.url("/").toString()},{"fixture-only"})
+            val fixture=Wire.parseToJsonElement(java.io.File(System.getProperty("contractsDir"),"fixtures/status-home.json").readText())
+            val body=fixture.jsonObject.getValue("response").jsonObject.getValue("body").toString()
+            server.enqueue(MockResponse().setBody(body).setHeader("X-Sensor-Failure","timeout"))
+            server.enqueue(MockResponse().setBody(body))
+            val reasons=mutableListOf<String?>()
+            repeat(2) { api.status { reasons.add(it) } }
+            assertEquals(listOf("timeout",null),reasons)
+        }
+    }
     @Test fun retriesPreserveKeyAndExactBodyAndDoNotFollowRedirects() = runTest {
         MockWebServer().use {server->
             server.start()

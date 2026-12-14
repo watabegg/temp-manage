@@ -31,7 +31,7 @@ describe("persistent executor and scheduler faults", () => {
     [new Error("invalid_sensor"), "invalid_sensor"],
     [new Error("arbitrary upstream text must not be stored"), "rpc_error"],
   ])(
-    "sensor failure records a safe reason in jobs and GET /v1/events: %s",
+    "sensor failure records a safe reason only in diagnostic jobs: %s",
     (error, reason) =>
       harness(async (s, p, c, repo) => {
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -44,6 +44,8 @@ describe("persistent executor and scheduler faults", () => {
           .map((row) => JSON.parse(row.data_json))
           .find((row) => row.code === "sensor_fetch_failed");
         expect(job.reason).toBe(reason);
+        const status = await createHomeApp(s).request("/v1/status");
+        expect(status.headers.get("X-Sensor-Failure")).toBe(reason);
         expect(log).toHaveBeenCalledTimes(reason === "rpc_error" ? 1 : 0);
         expect(JSON.stringify(log.mock.calls)).not.toContain(
           "arbitrary upstream",
@@ -55,18 +57,55 @@ describe("persistent executor and scheduler faults", () => {
           items: Array<{ data: unknown }>;
         };
         expect(V.EventsResponse(events)).toBe(true);
-        expect(events.items).toContainEqual({
-          type: "notification",
-          data: expect.objectContaining({
-            kind: "dependency_failure",
-            status: "expired",
-            messageJa: `sensor_fetch_failed: ${reason}`,
-          }),
-        });
+        expect(events.items).not.toContainEqual(
+          expect.objectContaining({ type: "notification" }),
+        );
         expect(JSON.stringify(events)).not.toContain("arbitrary upstream text");
         expect(p.notifier.send).not.toHaveBeenCalled();
       }),
   );
+  it("notifies once per outage and cancels retries on recovery", () =>
+    harness(async (s, p, c) => {
+      const read = p.sensor.read;
+      const fail = vi.fn(async () => {
+        throw new DeadlineError();
+      });
+      const tick = async () => {
+        await s.tick(c.now);
+        c.now += MINUTE;
+      };
+      p.sensor.read = fail;
+      p.notifier.send = vi.fn(async () => {
+        throw new Error("offline");
+      });
+      for (let i = 0; i < 4; i++) await tick();
+      expect(
+        s.events({}, "events").items.filter((x) => x.type === "notification"),
+      ).toHaveLength(0);
+      await tick();
+      const first = vi.mocked(p.notifier.send).mock.calls[0]![1];
+      expect(first).toMatchObject({
+        kind: "dependency_failure",
+        messageJa: "温湿度計に接続できません",
+      });
+      p.sensor.read = read;
+      await tick();
+      expect(s.notificationCurrent(first)).toBe(false);
+      const status = await createHomeApp(s).request("/v1/status");
+      expect(status.headers.has("X-Sensor-Failure")).toBe(false);
+      p.sensor.read = fail;
+      await tick();
+      expect(p.notifier.send).toHaveBeenCalledTimes(1);
+      c.now += 9 * MINUTE;
+      p.notifier.send = vi.fn(async () => "accepted" as const);
+      await tick();
+      expect(p.notifier.send).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 5; i++) await tick();
+      expect(p.notifier.send).toHaveBeenCalledTimes(1);
+      expect(
+        s.events({}, "events").items.filter((x) => x.type === "notification"),
+      ).toHaveLength(2);
+    }));
   it("unconfigured weather produces one completed diagnostic and no failure jobs across ticks", () =>
     harness(async (s, p, c, repo) => {
       p.weather = weatherPort({
@@ -691,8 +730,9 @@ it("QA-05 receipt is epoch bound, idempotent and visible in events", () =>
   harness(async (s, p, c) => {
     await s.enqueue("notification", { requestId: "test" });
     await s.tick(c.now);
-    const notificationId = vi.mocked(p.notifier.send).mock.calls[0]![1]
-      .notificationId;
+    const { notificationId, messageJa } = vi.mocked(p.notifier.send).mock
+      .calls[0]![1];
+    expect(messageJa).toBe("Temp Manage のテスト通知です。");
     const post = (installEpoch = "epoch_test") =>
       createHomeApp(s).request("/v1/notifications/receipt", {
         method: "POST",

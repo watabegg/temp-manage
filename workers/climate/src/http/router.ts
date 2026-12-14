@@ -77,7 +77,10 @@ export function createHomeApp(home: HomeService) {
         }
         if (operation === "getStatus") {
           if (Object.keys(query).length) invalid();
-          return Response.json(home.status(requestId));
+          const response = Response.json(home.status(requestId));
+          const failure = home.repo.runtime().sensorFailure;
+          if (failure) response.headers.set("X-Sensor-Failure", failure.reason);
+          return response;
         }
         if (operation === "getSettings") {
           if (Object.keys(query).length) invalid();

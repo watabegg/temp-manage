@@ -31,6 +31,10 @@ class AndroidSurfaceTest {
     @Test fun noCoordinateFieldsAndMapRetainsCreditsAndRetry() {
         assertFalse(source("ui/SettingsAndSetup").contains("field_latitude"))
         val map=source("ui/HomeMap")
+        assertFalse(map.contains("setup_home_heading"))
+        assertTrue(map.substringAfter("PinMap(pin,center").substringBefore("common_retry").contains("Alignment.TopEnd"))
+        assertTrue(map.contains("GlyphButton(R.string.setup_home_use_current,ClimateGlyph.Locate,onClick=locate)"))
+        assertTrue(source("ui/Glyphs").contains("Locate(R.drawable.ic_my_location)"))
         assertTrue(map.contains("OpenStreetMap"))
         assertTrue(map.contains("TileOperation.Error"))
         assertTrue(map.contains("common_retry"))

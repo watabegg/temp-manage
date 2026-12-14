@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
@@ -74,14 +73,13 @@ data class HomePin(val lat:Double,val lon:Double) {
     var attempt by remember { mutableIntStateOf(0) }
     val inspection=LocalInspectionMode.current
     Column(Modifier.fillMaxWidth().padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            Text(stringResource(R.string.setup_home_heading),style=MaterialTheme.typography.titleMedium)
-            TextButton(locate) { Glyph(ClimateGlyph.Locate);Label(R.string.setup_home_use_current) }
-        }
         key(attempt) {
             var failed by remember { mutableStateOf(inspection) }
             Box(Modifier.fillMaxWidth().height(320.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
                 if(!inspection) PinMap(pin,center,inner,outer,{pin=it},{failed=true})
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp).background(MaterialTheme.colorScheme.surface,androidx.compose.foundation.shape.CircleShape)) {
+                    GlyphButton(R.string.setup_home_use_current,ClimateGlyph.Locate,onClick=locate)
+                }
                 if(failed) Button({attempt++},Modifier.align(Alignment.Center)){Label(R.string.common_retry)}
             }
         }

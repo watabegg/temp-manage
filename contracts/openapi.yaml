@@ -1,13 +1,13 @@
 openapi: 3.1.0
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
-  title: Room Climate API
+  title: Temp Manage API
   version: 0.1.0
   description: 本人専用のHTTPS API。/healthz以外はBearer必須。時刻はUTC RFC3339（Z、ミリ秒まで）、日内scheduleだけAsia/Tokyo
     HH:mm。各DTOの未知キーは禁止。入力body最大128 KiB、非有限数・nullによる欠測の0埋めは禁止。JSON
     Schemaだけで表せない時刻順序・状態競合・機器能力をサーバーが検証する。
   contact:
-    name: Room Climate maintainers
+    name: Temp Manage maintainers
 tags:
   - name: health
     description: 公開定数liveness
@@ -45,6 +45,12 @@ paths:
       responses:
         "200":
           description: 成功
+          headers:
+            X-Sensor-Failure:
+              description: センサー取得に失敗中のみ返す診断用の理由。取得成功で解消。
+              schema:
+                type: string
+                enum: [gateway_unconfigured, gateway_rejected, timeout, invalid_sensor, rpc_error]
           content:
             application/json:
               schema:

@@ -1,4 +1,4 @@
-# Room Climate API 契約
+# Temp Manage API 契約
 
 `docs/spec/CLIMATE_APP_PLAN.md` 版1.1と `DESIGN_REVIEW.md` を基準にした OpenAPI 3.1 / JSON Schema 2020-12。DTO の正本は `schemas/*.json`、`openapi.yaml` はそれを `$ref` で参照する。
 

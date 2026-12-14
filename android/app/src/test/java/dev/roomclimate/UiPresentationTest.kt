@@ -114,6 +114,16 @@ class UiPresentationTest {
         val away=blocked.copy(status=blocked.status!!.copy(control=blocked.status.control.copy(paused=false)))
         assertEquals(R.string.home_auto_away,present(away).title)
     }
+    @Test fun recentHistoryFiltersUndeliveredNotificationsBeforeTakingThree() {
+        val at=now.toString()
+        val events=EventsNotificationStatus.entries.map { status ->
+            EventsItem.Notification(EventsNotification(status.name,null,EventsNotificationKind.dependency_failure,
+                status,"温湿度計に接続できません",at,null,null,at))
+        }
+        val delivered=events.filter { it.data.status in listOf(EventsNotificationStatus.accepted,EventsNotificationStatus.acknowledged) }
+        assertEquals(delivered+delivered.first(),recentEvents(events+events))
+        assertEquals(events,historyEvents(events,3))
+    }
     @Test fun carbonRecentHistoryUsesTheLatestThreeAndFiltersHolds() {
         val project=File(requireNotNull(System.getProperty("contractsDir"))).parentFile
         val events=Wire.decodeFromString<EventsResponse>(File(project,"android/app/src/debug/assets/preview-events.json").readText()).items

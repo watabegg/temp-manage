@@ -167,7 +167,7 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
 @Composable fun eventTitle(event: EventsItem): String = when(event) {
     is EventsItem.Command -> if(event.data.desiredState.power==DesiredAcStatePower.off && event.data.source==CommandRecordSource.manual)stringResource(R.string.command_off_manual)else commandText(event.data.desiredState)
     is EventsItem.Decision -> stringResource(if(event.data.action==EventsDecisionAction.hold)R.string.history_item_hold else R.string.events_decision)
-    is EventsItem.Notification -> stringResource(when(event.data.kind){EventsNotificationKind.away_reminder->R.string.history_item_away_hour;EventsNotificationKind.test->R.string.test_title;else->R.string.notification_connection})
+    is EventsItem.Notification -> stringResource(when(event.data.kind){EventsNotificationKind.away_reminder->R.string.history_item_away_hour;EventsNotificationKind.test->R.string.test_title;EventsNotificationKind.dependency_failure->R.string.notification_sensor_failure})
 }
 @Composable fun eventReason(event: EventsItem): String = when(event) {
     is EventsItem.Command -> stringResource(when {

@@ -24,8 +24,8 @@ it("Cron Home collects a real Meter response over Climate to Gateway Service Bin
   expect(V.Status(status)).toBe(true);
 });
 
-it("Climate records gateway_unconfigured from a separate Gateway Worker RPC in GET /v1/events", () =>
-  harness(async (service, ports, clock) => {
+it("Climate records gateway_unconfigured from a separate Gateway Worker RPC only in diagnostics", () =>
+  harness(async (service, ports, clock, repo) => {
     const bindings = env as Env & { UNCONFIGURED_GATEWAY: Env["GATEWAY"] };
     ports.sensor = sensorPort({ GATEWAY: bindings.UNCONFIGURED_GATEWAY });
     await service.tick(clock.now);
@@ -33,12 +33,14 @@ it("Climate records gateway_unconfigured from a separate Gateway Worker RPC in G
       new Request("https://home/v1/events"),
     );
     const events = (await response.json()) as { items: unknown[] };
-    expect(events.items).toContainEqual({
-      type: "notification",
-      data: expect.objectContaining({
-        messageJa: "sensor_fetch_failed: gateway_unconfigured",
-      }),
-    });
+    expect(
+      repo.jobs("diagnostic").map((job) => JSON.parse(job.data_json)),
+    ).toContainEqual(
+      expect.objectContaining({ reason: "gateway_unconfigured" }),
+    );
+    expect(events.items).not.toContainEqual(
+      expect.objectContaining({ type: "notification" }),
+    );
     expect(V.EventsResponse(events)).toBe(true);
   }));
 

@@ -48,6 +48,8 @@ function denied(
 ): never {
   throw new ApiError(status, code, message, status === 429 || status === 503);
 }
+const sensorFailureMessage = "温湿度計に接続できません";
+const testMessage = "Temp Manage のテスト通知です。";
 const id = (): string => crypto.randomUUID();
 export class HomeService {
   constructor(
@@ -854,6 +856,7 @@ export class HomeService {
       const sensor = results[0]!,
         weather = results[1]!;
       if (sensor.status === "fulfilled") {
+        delete r.sensorFailure;
         const s = sensor.value as DTO.SensorReading;
         // The adapter validates ranges and unknown timestamps. Never overwrite newer observations.
         const latest = this.repo.latestSensor();
@@ -881,30 +884,13 @@ export class HomeService {
           reason,
           at,
         });
-        // Existing dependency-failure events are visible through /v1/events.
-        // Terminal status keeps these diagnostics out of the push delivery queue.
-        const notificationId = id();
-        const diagnostic: DTO.EventsNotification = {
-          notificationId,
-          awayEpisodeId: null,
-          kind: "dependency_failure",
-          status: "expired",
-          messageJa: `sensor_fetch_failed: ${reason}`,
-          createdAt: at,
-          sentAt: null,
-          ackAt: null,
-          expiresAt: at,
-        };
-        this.repo.storage.sql.exec(
-          "INSERT INTO notifications(id,episode_id,kind,status,attempts,next_attempt_at,expires_at,generation,at,data_json,delivery_epoch) VALUES(?,?,?,'expired',0,?,?,0,?,?,NULL)",
-          notificationId,
-          "sensor_failure:" + slot,
-          "dependency_failure",
-          this.now(),
-          this.now(),
-          at,
-          JSON.stringify(diagnostic),
-        );
+        const failure = (r.sensorFailure ??= {
+          since: this.now(),
+          count: 0,
+          reason,
+        });
+        failure.reason = reason;
+        failure.count++;
         r.events.temperatureSince = null;
         r.events.temperatureSide = null;
       }
@@ -1361,7 +1347,7 @@ export class HomeService {
     kind: DTO.EventsNotification["kind"],
     expiresAt: number,
     messageJa: string,
-  ): void {
+  ): string {
     const n: DTO.EventsNotification = {
       notificationId: id(),
       awayEpisodeId: kind === "away_reminder" ? episode : null,
@@ -1383,11 +1369,14 @@ export class HomeService {
       n.createdAt,
       JSON.stringify(n),
     );
+    return n.notificationId;
   }
   notificationCurrent(n: DTO.EventsNotification): boolean {
     const r = this.repo.runtime();
     return (
       Date.parse(n.expiresAt) > this.now() &&
+      (n.kind !== "dependency_failure" ||
+        r.sensorFailure?.notificationId === n.notificationId) &&
       (n.kind !== "away_reminder" ||
         (r.presence.away?.id === n.awayEpisodeId &&
           ["away", "leaving"].includes(r.presence.state.observedState)))
@@ -1441,18 +1430,27 @@ export class HomeService {
           message,
         );
       }
+      const failure = r.sensorFailure;
+      if (
+        failure &&
+        !failure.notificationId &&
+        (failure.count >= 5 ||
+          (failure.count > 1 && this.now() - failure.since >= 10 * MINUTE))
+      ) {
+        failure.notificationId = this.insertNotification(
+          "sensor_failure:" + failure.since,
+          "dependency_failure",
+          this.now() + 30 * MINUTE,
+          sensorFailureMessage,
+        );
+      }
       for (const job of this.repo.jobs("notification")) {
         const expiresAt = Date.parse(job.at) + 30 * MINUTE;
         if (expiresAt <= this.now()) {
           this.repo.setJob(job.id, "failed");
           continue;
         }
-        this.insertNotification(
-          job.id,
-          "test",
-          expiresAt,
-          "Room Climate のテスト通知です。",
-        );
+        this.insertNotification(job.id, "test", expiresAt, testMessage);
         this.repo.setJob(job.id, "completed");
       }
     });
@@ -1690,10 +1688,19 @@ export class HomeService {
     rows.splice(limit);
     return {
       requestId,
-      items: rows.map(
-        (v) =>
-          ({ type: v.kind, data: JSON.parse(v.data_json) }) as DTO.EventsItem,
-      ),
+      items: rows.map((v) => {
+        const item = {
+          type: v.kind,
+          data: JSON.parse(v.data_json),
+        } as DTO.EventsItem;
+        // Older records contain diagnostic codes or the former app name.
+        if (item.type === "notification") {
+          if (item.data.kind === "dependency_failure")
+            item.data.messageJa = sensorFailureMessage;
+          if (item.data.kind === "test") item.data.messageJa = testMessage;
+        }
+        return item;
+      }),
       nextCursor: more ? this.nextCursor(rows.at(-1), scope) : null,
     };
   }

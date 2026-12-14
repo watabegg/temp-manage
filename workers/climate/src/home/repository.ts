@@ -27,6 +27,12 @@ export type Runtime = {
   lastTickAt: string | null;
   lastSensorFetchAt: string | null;
   sensorHealthy: boolean;
+  sensorFailure?: {
+    since: number;
+    count: number;
+    reason: string;
+    notificationId?: string;
+  };
   lastWeatherAt: string | null;
   lastDecisionAt: string | null;
   lastDecisionProvider?: DTO.EventsDecision["provider"];
