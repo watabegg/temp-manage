@@ -14,7 +14,7 @@
 ## 進捗
 - [x] リポジトリ初期化、仕様コピー
 - [x] P1 契約 (contracts/) — 検証 PASS, commit a74c322
-- [ ] Backend / Android 並行実装（Codex 起動済み .orch/backend.md, android.md）
+- [~] Backend 実装中 / [x] Android 実装（commit 済み, unit 18件・build 再確認 exit 0）。AND-API-01 は v1 で契約追加なしと判断
 - [x] UIモック(fable) / 日本語コピー(Gemini gemini-4-neon-high, docs/ui/copy-ja.md 300キー)
 - [ ] Android strings.xml を copy-ja.md へ反映（Android レーン完了後）
 - [ ] 外部接続(SwitchBot/OpenAI/FCM/Cloudflare deploy)
