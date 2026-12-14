@@ -69,3 +69,10 @@
 - Gateway に METER/AC の機器 ID を設定し両環境へ再配備。
 - 問題: production の Cron は動くが sensor が null のまま → Codex backend-fix レーン（.orch/backend-fix.md）で原因調査。
 - Android は Carbon 版へ合わせる Codex レーン（.orch/android-carbon.md）を並行実行中。
+
+## 実機導入・レビュー（2026-12-15 06:00）
+- センサー取込の原因: Ajv standalone 生成コードの CJS default import が workerd バンドルで {default: fn} になり、全バリデータが TypeError。scripts/generate-contracts.mjs を修正、両環境で取込を確認（21.4℃/33%）。
+- release APK を Pixel に導入、初回設定（接続・権限・通知テスト・就寝延長ON・観測のみ）を実施。自宅位置は未設定（B5）。記録: docs/qa/device-qa-2026-12-15.md（QA-01〜07）。
+- IME: 作業中だけ Gboard に切替、Simeji に復元済み。
+- 独立3レーンレビューを Codex gpt-6.1-sol high で実行中（.orch/review-{A,B,C}.md → docs/reviews/lane-*.md）。
+- 次: レビュー＋QA 指摘の修正 → 再レビュー確認 → 再デプロイ・再導入 → traceability 作成。OpenAI キー（B3）は未。
