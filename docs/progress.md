@@ -15,7 +15,8 @@
 - [x] リポジトリ初期化、仕様コピー
 - [x] P1 契約 (contracts/) — 検証 PASS, commit a74c322
 - [ ] Backend / Android 並行実装（Codex 起動済み .orch/backend.md, android.md）
-- [ ] UIモック(fable) / 日本語コピー(Gemini)
+- [x] UIモック(fable) / 日本語コピー(Gemini gemini-4-neon-high, docs/ui/copy-ja.md 300キー)
+- [ ] Android strings.xml を copy-ja.md へ反映（Android レーン完了後）
 - [ ] 外部接続(SwitchBot/OpenAI/FCM/Cloudflare deploy)
 - [ ] 独立3レーンレビュー、実機QA
 

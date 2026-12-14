@@ -1,1 +1,5 @@
 /.orch/
+node_modules/
+.cloudflare/
+.vite/
+*.tsbuildinfo
