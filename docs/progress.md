@@ -13,11 +13,20 @@
 
 ## 進捗
 - [x] リポジトリ初期化、仕様コピー
-- [ ] P1 契約 (contracts/)
-- [ ] Backend / Android 並行実装
+- [x] P1 契約 (contracts/) — 検証 PASS, commit a74c322
+- [ ] Backend / Android 並行実装（Codex 起動済み .orch/backend.md, android.md）
 - [ ] UIモック(fable) / 日本語コピー(Gemini)
 - [ ] 外部接続(SwitchBot/OpenAI/FCM/Cloudflare deploy)
 - [ ] 独立3レーンレビュー、実機QA
 
 ## 次のタスク
 - 契約作成 → backend/android 並行
+
+## UI モック判断（2026-12-15, オーケストレータ）
+- fable 完了: docs/ui/mock.html(31フレーム), ui-spec.md, states.md。headless Chrome で描画確認済み、実機未確認。
+- 就寝時間は仕様 §8.2 の初期値 00:00–08:00 を正とする（モックの 23:30–6:30 は表示例）。lease 期限は起床+60分。
+- mode 名: monitor=観測のみ / shadow=模擬 / auto=自動。actuationArmed は診断のみ表示。
+- reason_* は contracts の確定名に合わせる（Android 統合時の gap check 項目）。
+- 「指示を変更」(手動ON/設定変更) は §10.4 に基づき在宅許可時のみ有効で残す。
+- 朝の記録は空調操作でないため端末保存→後送を許可（ADR化）。
+- 未作成フレーム（shadow ホーム、モード選択、export、ライセンス）は実装時に ui-spec に従う。
