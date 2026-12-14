@@ -1,0 +1,1843 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room Climate — Carbon UI Mock</title>
+<style>
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --sheet-bg: #E5E8E6;
+  --sheet-ink: #1B201E;
+  --sheet-sub: #545E5A;
+  --sheet-line: #CCD2CF;
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans JP", "Hiragino Sans", sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: var(--sheet-bg);
+  color: var(--sheet-ink);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- Contact sheet shell ---- */
+.sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #EFF1F0;
+  border-bottom: 1px solid var(--sheet-line);
+  padding: 12px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.sheet-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.sheet-title h1 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sheet-title span {
+  font-size: 12px;
+  color: var(--sheet-sub);
+}
+
+.sheet-nav {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sheet-nav a {
+  text-decoration: none;
+  color: var(--sheet-sub);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+
+.sheet-nav a:hover {
+  background: #E1E5E3;
+  color: var(--sheet-ink);
+}
+
+.canvas {
+  max-width: 1800px;
+  margin: 0 auto;
+  padding: 24px 28px 64px;
+}
+
+.sec-group {
+  scroll-margin-top: 64px;
+  margin-top: 36px;
+}
+
+.sec-group:first-child {
+  margin-top: 8px;
+}
+
+.sec-group > h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sheet-sub);
+  letter-spacing: 0.02em;
+  margin-bottom: 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--sheet-line);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 412px);
+  gap: 32px 28px;
+  align-items: start;
+}
+
+.cell {
+  width: 412px;
+}
+
+.cap {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 2px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sheet-ink);
+}
+
+.cap span {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sheet-sub);
+}
+
+/* ---- Device frame (Pixel 6a: 412 x 915 dp) ---- */
+.frame {
+  --bg: #F8F9F8;
+  --surface: #FFFFFF;
+  --surface-low: #EFF2F0;
+  --surface-high: #E4E8E6;
+  --ink: #171C1A;
+  --sub: #525C59;
+  --muted: #626C69;
+  --line: #DFE4E2;
+  --outline: #858F8C;
+
+  --accent: #0E6668;
+  --on-accent: #FFFFFF;
+  --accent-soft: #D7ECEB;
+  --on-accent-soft: #072829;
+  --band-fill: rgba(14, 102, 104, 0.12);
+  --band-stroke: rgba(14, 102, 104, 0.36);
+
+  --hum: #3A6498;
+  --out: #6A7572;
+
+  --warn-bg: #F9EEDB;
+  --warn-ink: #5E3600;
+  --warn-line: #DEC192;
+
+  --info-bg: #E7ECEA;
+  --info-ink: #242B29;
+
+  width: 412px;
+  height: 915px;
+  border-radius: 22px;
+  border: 1px solid #B8C0BC;
+  background: var(--bg);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.frame.dark {
+  --bg: #111413;
+  --surface: #181C1B;
+  --surface-low: #1A201E;
+  --surface-high: #252C2A;
+  --ink: #E3E7E5;
+  --sub: #9DA8A4;
+  --muted: #8A9591;
+  --line: #272E2C;
+  --outline: #5E6865;
+
+  --accent: #7AD0CF;
+  --on-accent: #003637;
+  --accent-soft: #154748;
+  --on-accent-soft: #CBECEB;
+  --band-fill: rgba(122, 208, 207, 0.14);
+  --band-stroke: rgba(122, 208, 207, 0.38);
+
+  --hum: #93B9EB;
+  --out: #919C99;
+
+  --warn-bg: #39270F;
+  --warn-ink: #F4CA8E;
+  --warn-line: #684A1E;
+
+  --info-bg: #232A28;
+  --info-ink: #DAE0DD;
+
+  border-color: #2B3230;
+}
+
+/* ---- System & App Bars ---- */
+.sysbar {
+  height: 28px;
+  flex: none;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+.sys-icons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.appbar {
+  height: 56px;
+  flex: none;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.appbar.has-back {
+  padding-left: 12px;
+}
+
+.icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  flex: none;
+}
+
+.appbar h3 {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  flex: 1;
+}
+
+.appbar .meta {
+  font-size: 12px;
+  color: var(--sub);
+  font-weight: 400;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 20px 16px;
+}
+
+/* ---- Bottom Navigation (Material 3) ---- */
+.navbar {
+  height: 80px;
+  flex: none;
+  background: var(--surface-low);
+  border-top: 1px solid var(--line);
+  display: flex;
+  padding: 8px 8px 12px;
+}
+
+.nav-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+.nav-pill {
+  width: 60px;
+  height: 30px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-item.active {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.nav-item.active .nav-pill {
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+}
+
+/* ---- Icons ---- */
+svg.ic {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+svg.ic-sm {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+/* ---- Notice Strip (Offline / Stale only) ---- */
+.strip {
+  margin: 0 20px 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  flex: none;
+}
+
+.strip.warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+.strip.info {
+  background: var(--info-bg);
+  color: var(--info-ink);
+}
+
+.strip .strip-txt {
+  flex: 1;
+}
+
+.strip .strip-act {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--accent);
+  padding: 2px 4px;
+}
+
+/* ---- Buttons ---- */
+.btn {
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  flex: none;
+}
+
+.btn-lg {
+  min-height: 48px;
+  width: 100%;
+  border-radius: 12px;
+}
+
+.btn-fill {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn-tonal {
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+}
+
+.btn-out {
+  border-color: var(--outline);
+  color: var(--ink);
+  background: transparent;
+}
+
+.btn-text {
+  color: var(--sub);
+  background: transparent;
+}
+
+.btn-disabled {
+  background: var(--surface-low);
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+/* ---- Home Screen ---- */
+.read-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 10px;
+}
+
+.read-head .stale-age {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
+.metrics {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.metrics.muted {
+  opacity: 0.48;
+}
+
+.hero-temp {
+  font-size: 56px;
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.hero-temp small {
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+  margin-left: 2px;
+  color: var(--sub);
+}
+
+.sub-metrics {
+  display: flex;
+  gap: 22px;
+  padding-bottom: 3px;
+}
+
+.sub-metric dt {
+  font-size: 12px;
+  color: var(--sub);
+  font-weight: 400;
+}
+
+.sub-metric dd {
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  margin-top: 2px;
+}
+
+.sub-metric dd small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sub);
+  margin-left: 1px;
+}
+
+.mini-chart-wrap {
+  margin-top: 26px;
+}
+
+.mini-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--sub);
+  margin-bottom: 8px;
+}
+
+.band-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.band-swatch {
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--band-fill);
+  border-top: 1px solid var(--band-stroke);
+  border-bottom: 1px solid var(--band-stroke);
+}
+
+.ctrl-list {
+  margin-top: 26px;
+  border-top: 1px solid var(--line);
+}
+
+.ctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ctrl-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.ctrl-label {
+  font-size: 12px;
+  color: var(--sub);
+  font-weight: 500;
+}
+
+.ctrl-val {
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 500;
+  margin-top: 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ctrl-val .time-note {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sub);
+}
+
+.ctrl-sub {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--sub);
+  margin-top: 3px;
+}
+
+.ctrl-row .btn {
+  min-width: 108px;
+}
+
+.quiet-foot {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+/* ---- SVG Charts ---- */
+svg.chart {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+svg.chart text {
+  font-family: inherit;
+  font-size: 11px;
+  fill: var(--muted);
+}
+
+/* ---- Segmented Control ---- */
+.seg {
+  display: flex;
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+  flex: none;
+}
+
+.seg span {
+  flex: 1;
+  height: 32px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+.seg span.on {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* ---- Trends (24h) ---- */
+.t-panel {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.t-panel:first-of-type {
+  padding-top: 14px;
+}
+
+.t-panel:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 8px;
+}
+
+.t-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.t-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.t-title span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+.t-title strong {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.t-range {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.legend-row {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.legend-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ---- History ---- */
+.chips {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 8px;
+  flex: none;
+}
+
+.chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub);
+  display: inline-flex;
+  align-items: center;
+}
+
+.chip.on {
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.day-hd {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  padding: 12px 0 4px;
+}
+
+.h-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+
+.h-time {
+  width: 38px;
+  flex: none;
+  font-size: 13px;
+  color: var(--sub);
+  padding-top: 1px;
+}
+
+.h-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.h-title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.h-desc {
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-low);
+  color: var(--sub);
+  white-space: nowrap;
+  flex: none;
+}
+
+.badge.ok {
+  color: var(--accent);
+}
+
+.badge.warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+/* ---- Settings ---- */
+.s-group-hd {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 14px 0 4px;
+}
+
+.s-group-hd:first-child {
+  padding-top: 4px;
+}
+
+.s-row {
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.s-row:last-child {
+  border-bottom: 0;
+}
+
+.s-label {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--ink);
+  flex: 1;
+}
+
+.s-label small {
+  display: block;
+  font-size: 12px;
+  color: var(--sub);
+  margin-top: 2px;
+}
+
+.s-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--sub);
+  flex: none;
+}
+
+.sw {
+  width: 48px;
+  height: 28px;
+  border-radius: 14px;
+  background: var(--surface-high);
+  border: 2px solid var(--outline);
+  position: relative;
+  flex: none;
+}
+
+.sw::after {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sub);
+  top: 4px;
+  left: 4px;
+}
+
+.sw.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.sw.on::after {
+  width: 20px;
+  height: 20px;
+  background: var(--on-accent);
+  top: 2px;
+  left: 22px;
+}
+
+/* ---- Lockscreen Notification ---- */
+.lock-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 44px 16px 24px;
+}
+
+.lock-clock {
+  font-size: 60px;
+  line-height: 1.05;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  padding: 0 8px;
+}
+
+.lock-date {
+  font-size: 14px;
+  color: var(--sub);
+  padding: 4px 8px 0;
+}
+
+.notif-card {
+  margin-top: 32px;
+  background: #1D2321;
+  border: 1px solid #2C3431;
+  border-radius: 18px;
+  padding: 16px;
+}
+
+.notif-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--sub);
+  margin-bottom: 8px;
+}
+
+.notif-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notif-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.notif-body {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--sub);
+  margin-top: 4px;
+}
+
+/* ---- Setup ---- */
+.prog-bar {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.prog-bar i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-high);
+}
+
+.prog-bar i.done {
+  background: var(--accent);
+}
+
+.setup-h {
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin-bottom: 18px;
+}
+
+.field-group {
+  margin-bottom: 14px;
+}
+
+.field-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+  margin-bottom: 6px;
+}
+
+.field-box {
+  height: 50px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+}
+
+.field-act {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.check-list {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.check-row span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.check-row span:last-child {
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.range-block {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.range-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.range-top strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.slider-track {
+  position: relative;
+  height: 20px;
+}
+
+.slider-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-high);
+}
+
+.slider-fill {
+  position: absolute;
+  top: 8px;
+  height: 4px;
+  background: var(--accent);
+}
+
+.slider-knob {
+  position: absolute;
+  top: 2px;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.time-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.bottom-stack {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+/* ---- Diagnostics ---- */
+.d-hd {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+  padding: 12px 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.d-hd:first-child {
+  padding-top: 2px;
+}
+
+.kv {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.kv dt {
+  color: var(--sub);
+}
+
+.kv dd {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ink);
+  text-align: right;
+}
+
+.diag-actions {
+  margin-top: auto;
+  display: flex;
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.diag-actions .btn {
+  flex: 1;
+}
+</style>
+</head>
+<body>
+
+<header class="sheet-head">
+  <div class="sheet-title">
+    <h1>Room Climate — Carbon</h1>
+    <span>Pixel 6a (412 × 915 dp) · 15画面</span>
+  </div>
+  <nav class="sheet-nav" aria-label="セクション移動">
+    <a href="#sec-home">ホーム (7)</a>
+    <a href="#sec-core">推移・履歴・設定 (3)</a>
+    <a href="#sec-sub">外出通知・初回設定・診断 (5)</a>
+  </nav>
+</header>
+
+<main class="canvas" id="app"></main>
+
+<script>
+"use strict";
+
+const ICONS = {
+  home: '<path d="M3.5 10.2 10 4.5l6.5 5.7v6.3H12v-4.6H8v4.6H3.5z"/>',
+  chart: '<path d="M3.5 4v12.5h13"/><path d="m6 13 3-3.8 2.8 2.1 4.2-5.3"/>',
+  history: '<circle cx="10" cy="10" r="7"/><path d="M10 6.2V10l2.6 1.6"/>',
+  settings: '<circle cx="10" cy="10" r="2.5"/><path d="M10 3v2M10 15v2M3 10h2M15 10h2M5.1 5.1l1.4 1.4M13.5 13.5l1.4 1.4M5.1 14.9l1.4-1.4M13.5 6.5l1.4-1.4"/>',
+  back: '<path d="M12.5 4.5 7 10l5.5 5.5"/><path d="M7.5 10H16"/>',
+  chev: '<path d="m8 5.5 4.5 4.5L8 14.5"/>',
+  check: '<path d="m4.5 10.2 3.6 3.6 7.4-7.4"/>',
+  warn: '<path d="M10 3.5 17.2 16H2.8z"/><path d="M10 8.5v3.6M10 14.2v.2"/>',
+  off: '<path d="m3.5 3.5 13 13"/><path d="M6.8 6.8a6.5 6.5 0 0 1 9 2.2M4.5 9a6.5 6.5 0 0 1 1.2-1.4M7.2 12.2a3.5 3.5 0 0 1 5.2.3M10 15.2h.1"/>',
+  q: '<circle cx="10" cy="10" r="7.2"/><path d="M8 7.9a2.1 2.1 0 1 1 3 1.9c-.7.4-1 .8-1 1.5M10 13.8v.2"/>',
+  dash: '<path d="M5.5 10h9"/>',
+  bell: '<path d="M5.2 13.8h9.6l-1.3-1.8V8.8a3.5 3.5 0 0 0-7 0V12z"/><path d="M8.8 16.2h2.4"/>'
+};
+
+const ic = (name, sm = false) =>
+  `<svg class="${sm ? 'ic-sm' : 'ic'}" viewBox="0 0 20 20" aria-hidden="true">${ICONS[name]}</svg>`;
+
+function sysbar(time, offline = false) {
+  const net = offline
+    ? '<path d="M2 3l10 10M5 3.5a7 7 0 0 1 7.5 2.5M2.5 6A7 7 0 0 1 4 4.7" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/>'
+    : '<path d="M1 4.5a9 9 0 0 1 11 0M3.2 7a5.8 5.8 0 0 1 6.6 0M5.5 9.5a2.4 2.4 0 0 1 2 0" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/><circle cx="6.5" cy="11.5" r="1" fill="currentColor"/>';
+  const cell = '<path d="M15 12h9V3z" fill="currentColor" opacity="' + (offline ? '0.28' : '0.85') + '"/>';
+  const bat = '<rect x="27" y="3.5" width="7" height="8.5" rx="1.3" stroke="currentColor" stroke-width="1.3" fill="none"/><rect x="28.5" y="5.5" width="4" height="5" fill="currentColor"/><path d="M29.3 2h2.4" stroke="currentColor" stroke-width="1.3"/>';
+  return `<div class="sysbar"><span>${time}</span><svg width="36" height="14" viewBox="0 0 36 14" aria-hidden="true">${net}${cell}${bat}</svg></div>`;
+}
+
+function appbar(title, opts = {}) {
+  return `<header class="appbar${opts.back ? ' has-back' : ''}">
+    ${opts.back ? `<span class="icon-btn">${ic('back')}</span>` : ''}
+    <h3>${title}</h3>
+    ${opts.meta ? `<span class="meta">${opts.meta}</span>` : ''}
+  </header>`;
+}
+
+function navbar(active) {
+  const items = [
+    ['home', 'ホーム'],
+    ['chart', '推移'],
+    ['history', '履歴'],
+    ['settings', '設定']
+  ];
+  return `<nav class="navbar" aria-label="メインナビゲーション">${items.map(([iconName, label]) =>
+    `<div class="nav-item${label === active ? ' active' : ''}"><span class="nav-pill">${ic(iconName)}</span><span>${label}</span></div>`
+  ).join('')}</nav>`;
+}
+
+function frame(title, sub, opts, bodyHtml) {
+  return `<article class="cell">
+    <div class="cap"><strong>${title}</strong><span>${sub}</span></div>
+    <div class="frame${opts.dark ? ' dark' : ''}">
+      ${sysbar(opts.time || '21:14', opts.offline)}
+      ${opts.noBar ? '' : appbar(opts.barTitle || 'Room Climate', opts)}
+      ${opts.strip || ''}
+      <div class="body" style="${opts.bodyStyle || ''}">${bodyHtml}</div>
+      ${opts.nav ? navbar(opts.nav) : ''}
+    </div>
+  </article>`;
+}
+
+/* ---- Chart Builders ---- */
+let patternSeq = 0;
+
+function miniSparkline(cfg) {
+  const W = 372, H = cfg.h || 136;
+  const L = 2, R = 28, T = 8, B = 20;
+  const pw = W - L - R, ph = H - T - B;
+  const ymin = 18, ymax = 26;
+  const X = f => +(L + f * pw).toFixed(1);
+  const Y = v => +(T + (ymax - v) / (ymax - ymin) * ph).toFixed(1);
+
+  // Comfort band (supports stepped transition e.g. bedtime 23:30)
+  let bandSvg = '';
+  if (cfg.stepAt != null) {
+    const xs = X(cfg.stepAt);
+    const d = `M${X(0)} ${Y(cfg.lo)}V${Y(cfg.hi1)}H${xs}V${Y(cfg.hi2)}H${X(1)}V${Y(cfg.lo)}Z`;
+    bandSvg = `<path d="${d}" fill="var(--band-fill)"/>
+      <path d="M${X(0)} ${Y(cfg.hi1)}H${xs}V${Y(cfg.hi2)}H${X(1)}" fill="none" stroke="var(--band-stroke)" stroke-width="1" stroke-dasharray="3 3"/>
+      <path d="M${X(0)} ${Y(cfg.lo)}H${X(1)}" fill="none" stroke="var(--band-stroke)" stroke-width="1" stroke-dasharray="3 3"/>`;
+  } else {
+    const yTop = Y(cfg.hi), yBot = Y(cfg.lo);
+    bandSvg = `<rect x="${X(0)}" y="${yTop}" width="${pw}" height="${yBot - yTop}" fill="var(--band-fill)"/>
+      <path d="M${X(0)} ${yTop}H${X(1)}M${X(0)} ${yBot}H${X(1)}" stroke="var(--band-stroke)" stroke-width="1" stroke-dasharray="3 3"/>`;
+  }
+
+  const hiLabel = cfg.stepAt != null ? cfg.hi2 : cfg.hi;
+  const yLabels = `<text x="${W - 2}" y="${Y(hiLabel) + 3.5}" text-anchor="end">${hiLabel}°</text>
+    <text x="${W - 2}" y="${Y(cfg.lo) + 3.5}" text-anchor="end">${cfg.lo}°</text>`;
+
+  const stopF = cfg.stopAt != null ? cfg.stopAt : 1;
+  const pts = cfg.points.filter(p => p[0] <= stopF + 0.001);
+  const dPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${X(p[0])} ${Y(p[1])}`).join(' ');
+  const last = pts[pts.length - 1];
+  const endDot = cfg.staleDot
+    ? `<circle cx="${X(last[0])}" cy="${Y(last[1])}" r="3.5" fill="var(--bg)" stroke="var(--muted)" stroke-width="2"/>`
+    : `<circle cx="${X(last[0])}" cy="${Y(last[1])}" r="4" fill="var(--accent)" stroke="var(--bg)" stroke-width="2"/>`;
+
+  const xLabels = cfg.ticks.map((t, i) => {
+    const anchor = i === 0 ? 'start' : i === cfg.ticks.length - 1 ? 'end' : 'middle';
+    return `<text x="${X(t[0])}" y="${H - 2}" text-anchor="${anchor}">${t[1]}</text>`;
+  }).join('');
+
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="室温の6時間推移">
+    ${bandSvg}
+    ${yLabels}
+    <path d="${dPath}" fill="none" stroke="${cfg.staleDot ? 'var(--muted)' : 'var(--accent)'}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    ${endDot}
+    ${xLabels}
+  </svg>`;
+}
+
+function makePts(n, fn) {
+  return Array.from({ length: n }, (_, i) => {
+    const f = i / (n - 1);
+    return [f, +fn(f).toFixed(2)];
+  });
+}
+
+const normalPts = makePts(37, f =>
+  21.4 + 0.7 * Math.cos(f * 4.2) - 1.5 * Math.exp(-(((f - 0.58) / 0.14) ** 2)) + 1.0 * Math.exp(-(((f - 0.96) / 0.18) ** 2))
+);
+const sleepPts = makePts(37, f =>
+  22.1 - 1.6 * Math.exp(-(((f - 0.62) / 0.16) ** 2)) + 0.35 * Math.sin(f * 5) - 0.2 * f
+);
+const awayPts = makePts(37, f =>
+  21.6 + 1.3 * (1 / (1 + Math.exp(-(f - 0.35) * 10))) + 0.12 * Math.sin(f * 9)
+);
+
+function renderHome(s) {
+  const strip = s.strip
+    ? `<div class="strip ${s.strip.kind}">${ic(s.strip.icon, true)}<span class="strip-txt">${s.strip.text}</span>${s.strip.act ? `<span class="strip-act">${s.strip.act}</span>` : ''}</div>`
+    : '';
+
+  const pauseBtn = s.away
+    ? ''
+    : s.offline
+      ? `<span class="btn btn-disabled">一時停止</span>`
+      : s.paused
+        ? `<span class="btn btn-fill">再開</span>`
+        : `<span class="btn btn-tonal">一時停止</span>`;
+
+  const offBtn = s.offline
+    ? `<span class="btn btn-disabled">停止（OFF）</span>`
+    : `<span class="btn btn-out">停止（OFF）</span>`;
+
+  const body = `
+    <div class="read-head">
+      <span>室内</span>
+      <span class="${s.staleAge ? 'stale-age' : ''}">${s.age}</span>
+    </div>
+    <div class="metrics${s.muted ? ' muted' : ''}">
+      <div class="hero-temp">${s.temp}<small>℃</small></div>
+      <dl class="sub-metrics">
+        <div class="sub-metric"><dt>湿度</dt><dd>${s.hum}<small>%</small></dd></div>
+        <div class="sub-metric"><dt>外気</dt><dd>${s.out}<small>℃</small></dd></div>
+      </dl>
+    </div>
+
+    <div class="mini-chart-wrap">
+      <div class="mini-head">
+        <span class="band-key"><i class="band-swatch"></i>${s.bandLabel}</span>
+        <span>過去6時間</span>
+      </div>
+      ${miniSparkline(s.spark)}
+    </div>
+
+    <div class="ctrl-list">
+      <div class="ctrl-row">
+        <div class="ctrl-main">
+          <div class="ctrl-label">自動調整</div>
+          <div class="ctrl-val"><span>${s.autoMain}</span>${s.autoNote ? `<span class="time-note">${s.autoNote}</span>` : ''}</div>
+          <div class="ctrl-sub">${s.presence}</div>
+        </div>
+        ${pauseBtn}
+      </div>
+
+      <div class="ctrl-row">
+        <div class="ctrl-main">
+          <div class="ctrl-label">最後の指示</div>
+          <div class="ctrl-val"><span>${s.lastCmd}</span><span class="time-note">${s.lastAt}</span></div>
+          <div class="ctrl-sub">運転状態は不明</div>
+        </div>
+        ${offBtn}
+      </div>
+    </div>
+
+    ${s.foot ? `<div class="quiet-foot">${s.foot}</div>` : ''}
+  `;
+
+  return frame(s.title, s.sub, {
+    time: s.time || '21:14',
+    dark: s.dark,
+    offline: s.offline,
+    nav: 'ホーム',
+    strip
+  }, body);
+}
+
+/* ---- Section 1: Home Frames ---- */
+const baseHome = {
+  temp: '22.4',
+  hum: '48',
+  out: '6.1',
+  age: '1分前',
+  bandLabel: '快適帯 20–24℃',
+  spark: { lo: 20, hi: 24, points: normalPts, ticks: [[0, '15:15'], [0.5, '18:15'], [1, '21:14']] },
+  autoMain: '22:58まで有効',
+  presence: '在宅 20:58確認',
+  lastCmd: '暖房 22℃',
+  lastAt: '20:31'
+};
+
+const homeFrames = [
+  renderHome({
+    ...baseHome,
+    title: 'ホーム — 通常',
+    sub: 'ライト'
+  }),
+  renderHome({
+    ...baseHome,
+    title: 'ホーム — ダーク',
+    sub: 'ダークテーマ',
+    dark: true
+  }),
+  renderHome({
+    ...baseHome,
+    title: 'ホーム — 就寝中',
+    sub: '自動調整の期限と在宅確認を分離',
+    time: '01:20',
+    temp: '21.8',
+    hum: '46',
+    out: '2.3',
+    bandLabel: '就寝帯 20–23℃',
+    spark: {
+      lo: 20, hi1: 24, hi2: 23, stepAt: 0.69,
+      points: sleepPts,
+      ticks: [[0, '19:20'], [0.69, '23:30'], [1, '01:20']]
+    },
+    autoMain: '7:30まで有効',
+    autoNote: '就寝',
+    presence: '在宅 23:10確認',
+    lastCmd: '暖房 23℃',
+    lastAt: '0:42'
+  }),
+  renderHome({
+    ...baseHome,
+    title: 'ホーム — 外出中',
+    sub: '自動調整なし・手動の停止は可能',
+    away: true,
+    time: '09:12',
+    temp: '22.9',
+    hum: '44',
+    out: '4.0',
+    spark: { lo: 20, hi: 24, points: awayPts, ticks: [[0, '03:15'], [0.5, '06:15'], [1, '09:12']] },
+    autoMain: '休止中',
+    presence: '外出 8:05確認',
+    lastCmd: '暖房 23℃',
+    lastAt: '7:42'
+  }),
+  renderHome({
+    ...baseHome,
+    title: 'ホーム — 一時停止',
+    sub: 'エアコンの停止（OFF）とは独立',
+    paused: true,
+    autoMain: '一時停止中',
+    autoNote: '7:00まで',
+    presence: '在宅 20:58確認'
+  }),
+  renderHome({
+    ...baseHome,
+    title: 'ホーム — オフライン',
+    sub: '操作不可・操作済みと見せない',
+    offline: true,
+    muted: true,
+    age: '20:51取得',
+    strip: { kind: 'info', icon: 'off', text: 'オフライン · 20:52時点の表示', act: '再試行' },
+    spark: {
+      lo: 20, hi: 24, stopAt: 0.92, staleDot: true,
+      points: normalPts,
+      ticks: [[0, '15:15'], [0.5, '18:15'], [1, '21:14']]
+    },
+    autoMain: '20:52時点で有効',
+    presence: '在宅 20:38確認',
+    foot: 'オフラインのため操作を送信できません'
+  }),
+  renderHome({
+    ...baseHome,
+    title: 'ホーム — センサー値が古い',
+    sub: '取得遅延・新しい自動指示を見送り',
+    muted: true,
+    age: '9分前',
+    staleAge: true,
+    strip: { kind: 'warn', icon: 'warn', text: '室温を9分間取得できていません' },
+    spark: {
+      lo: 20, hi: 24, stopAt: 0.96, staleDot: true,
+      points: normalPts,
+      ticks: [[0, '15:15'], [0.5, '18:15'], [1, '21:14']]
+    },
+    autoMain: '見送り中',
+    presence: '在宅 20:58確認 · 許可 22:58まで'
+  })
+];
+
+/* ---- Section 2: Trends (24h), History, Settings ---- */
+function trendChart(o) {
+  const W = 372, H = o.h;
+  const L = 28, R = 6, T = 8, B = o.xt ? 20 : 6;
+  const pw = W - L - R, ph = H - T - B;
+  const X = f => +(L + f * pw).toFixed(1);
+  const Y = v => +(T + (o.ymax - v) / (o.ymax - o.ymin) * ph).toFixed(1);
+  const pid = 'gap' + (++patternSeq);
+
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.aria}">
+    <defs>
+      <pattern id="${pid}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+        <line x1="0" y1="0" x2="0" y2="6" stroke="var(--outline)" stroke-width="1" opacity="0.45"/>
+      </pattern>
+    </defs>`;
+
+  if (o.bandPath) {
+    // 21:00 -> 21:00 (24h): 23:30 is f=2.5/24=0.104, 06:30 is f=9.5/24=0.396
+    const x1 = X(0.104), x2 = X(0.396);
+    s += `<path d="M${X(0)} ${Y(20)}V${Y(24)}H${x1}V${Y(23)}H${x2}V${Y(24)}H${X(1)}V${Y(20)}Z" fill="var(--band-fill)"/>`;
+  }
+
+  o.yt.forEach(v => {
+    s += `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--line)" stroke-width="1"/>
+      <text x="${L - 6}" y="${Y(v) + 3.5}" text-anchor="end">${v}</text>`;
+  });
+
+  (o.refs || []).forEach(v => {
+    s += `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--outline)" stroke-opacity="0.4" stroke-dasharray="3 3"/>`;
+  });
+
+  (o.gaps || []).forEach(([g0, g1]) => {
+    s += `<rect x="${X(g0)}" y="${T}" width="${X(g1) - X(g0)}" height="${ph}" fill="url(#${pid})"/>`;
+    if (o.gapLabel) {
+      s += `<text x="${(X(g0) + X(g1)) / 2}" y="${T + 13}" text-anchor="middle">欠測</text>`;
+    }
+  });
+
+  // Split path cleanly at null points so missing data is never interpolated
+  let d = '', pen = false;
+  o.data.forEach((v, idx) => {
+    if (v == null) { pen = false; return; }
+    const f = idx / (o.data.length - 1);
+    d += `${pen ? 'L' : 'M'}${X(f)} ${Y(v)} `;
+    pen = true;
+  });
+  s += `<path d="${d.trim()}" fill="none" stroke="${o.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${o.dashed ? 'stroke-dasharray="4 3"' : ''}/>`;
+
+  (o.marks || []).forEach(f => {
+    const idx = Math.round(f * (o.data.length - 1));
+    const val = o.data[idx];
+    if (val != null) {
+      s += `<circle cx="${X(f)}" cy="${Y(val)}" r="3.3" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.8"/>`;
+    }
+  });
+
+  (o.xt || []).forEach(([f, label], i, arr) => {
+    const anchor = i === 0 ? 'start' : i === arr.length - 1 ? 'end' : 'middle';
+    s += `<text x="${X(f)}" y="${H - 2}" text-anchor="${anchor}">${label}</text>`;
+  });
+
+  s += '</svg>';
+  return s;
+}
+
+function genSeries(n, fn, gaps = []) {
+  return Array.from({ length: n }, (_, i) => {
+    const f = i / (n - 1);
+    if (gaps.some(([a, b]) => f > a && f < b)) return null;
+    return +fn(f).toFixed(2);
+  });
+}
+
+const gap24 = [[0.68, 0.74]];
+const in24 = genSeries(97, f => {
+  const awayDip = -3.3 * Math.exp(-(((f - 0.62) / 0.14) ** 2));
+  return 21.7 + 0.55 * Math.sin(f * 9 + 1) + awayDip + 0.7 * Math.exp(-(((f - 0.98) / 0.08) ** 2));
+}, gap24);
+const hum24 = genSeries(97, f => 47 + 4.5 * Math.sin(f * 6.2 + 0.8) + 1.2 * Math.cos(f * 19), gap24);
+const out24 = genSeries(49, f => 2.4 + 6.8 * Math.exp(-(((f - 0.70) / 0.20) ** 2)) + 0.5 * Math.cos(f * 7));
+
+const trendsBody = `
+  <div class="seg" role="tablist" aria-label="表示期間">
+    <span>6時間</span><span class="on">24時間</span><span>7日</span>
+  </div>
+
+  <section class="t-panel">
+    <div class="t-head">
+      <div class="t-title"><span>室温</span><strong>22.4℃</strong></div>
+      <span class="t-range">18.4–22.6℃</span>
+    </div>
+    ${trendChart({
+      h: 194, ymin: 16, ymax: 26, yt: [16, 20, 24],
+      color: 'var(--accent)', data: in24, bandPath: true,
+      gaps: gap24, gapLabel: true,
+      marks: [0.14, 0.44, 0.88, 0.96],
+      aria: '24時間の室温推移。欠測区間は線を切断。'
+    })}
+  </section>
+
+  <section class="t-panel">
+    <div class="t-head">
+      <div class="t-title"><span>湿度</span><strong>48%</strong></div>
+      <span class="t-range">42–53%</span>
+    </div>
+    ${trendChart({
+      h: 118, ymin: 20, ymax: 80, yt: [30, 50, 70], refs: [35, 65],
+      color: 'var(--hum)', data: hum24, gaps: gap24,
+      aria: '24時間の湿度推移。欠測区間は線を切断。'
+    })}
+  </section>
+
+  <section class="t-panel">
+    <div class="t-head">
+      <div class="t-title"><span>外気</span><strong>6.1℃</strong></div>
+      <span class="t-range">2.1–9.3℃ · 推定</span>
+    </div>
+    ${trendChart({
+      h: 122, ymin: 0, ymax: 12, yt: [0, 6, 12],
+      color: 'var(--out)', data: out24, dashed: true,
+      xt: [[0, '21:00'], [0.25, '3:00'], [0.5, '9:00'], [0.75, '15:00'], [1, '21:00']],
+      aria: '24時間の外気温推移'
+    })}
+  </section>
+
+  <div class="legend-row">
+    <span><i class="band-swatch"></i>快適帯</span>
+    <span><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.2" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.8"/></svg>指示 4回</span>
+    <span><svg width="12" height="10" viewBox="0 0 12 10"><line x1="2" y1="10" x2="7" y2="0" stroke="var(--outline)"/><line x1="6" y1="10" x2="11" y2="0" stroke="var(--outline)"/></svg>欠測</span>
+  </div>
+`;
+
+function hItem(time, title, desc, badgeKind, badgeIcon, badgeText) {
+  return `<div class="h-row">
+    <span class="h-time">${time}</span>
+    <div class="h-main">
+      <div class="h-title">${title}</div>
+      <div class="h-desc">${desc}</div>
+    </div>
+    <span class="badge ${badgeKind}">${ic(badgeIcon, true)}${badgeText}</span>
+  </div>`;
+}
+
+const historyBody = `
+  <div class="chips">
+    <span class="chip on">すべて</span>
+    <span class="chip">指示</span>
+    <span class="chip">見送り</span>
+    <span class="chip">通知</span>
+  </div>
+
+  <div class="day-hd">今日 · 12月15日</div>
+  ${hItem('20:31', '暖房 22℃', '室温 19.6℃、下限を下回ったため', 'ok', 'check', '送信済')}
+  ${hItem('20:00', '見送り', '快適帯（20–24℃）の中で安定', '', 'dash', '見送り')}
+  ${hItem('09:05', '外出から1時間', '消し忘れの確認通知を表示', '', 'bell', '通知')}
+  ${hItem('07:42', '暖房 23℃', '室温 19.8℃、起床後の保温', 'ok', 'check', '送信済')}
+
+  <div class="day-hd">昨日 · 12月14日</div>
+  ${hItem('23:48', '暖房 23℃', '応答なし · 同じ指示は再送せず', 'warn', 'q', '未確認')}
+  ${hItem('22:30', '見送り', '室温を9分間取得できなかったため', '', 'dash', '見送り')}
+  ${hItem('18:50', '停止（OFF・手動）', '外出先から停止を送信', 'ok', 'check', '送信済')}
+`;
+
+function sRow(label, rightHtml, sub = '') {
+  return `<div class="s-row">
+    <div class="s-label">${label}${sub ? `<small>${sub}</small>` : ''}</div>
+    ${rightHtml}
+  </div>`;
+}
+
+const chevVal = txt => `<span class="s-val">${txt ? `<span>${txt}</span>` : ''}${ic('chev', true)}</span>`;
+
+const settingsBody = `
+  <div class="s-group-hd">空調</div>
+  <div>
+    ${sRow('動作モード', chevVal('自動'))}
+    ${sRow('季節と日中の快適帯', chevVal('暖房 · 20–24℃'))}
+    ${sRow('就寝時間と快適帯', chevVal('23:30–6:30 · 20–23℃'))}
+  </div>
+
+  <div class="s-group-hd">在宅と通知</div>
+  <div>
+    ${sRow('自宅の位置と判定範囲', chevVal('150m / 300m'))}
+    ${sRow('就寝中の自動調整を延長', '<span class="sw on"></span>', '就寝前に在宅なら起床1時間後まで継続')}
+    ${sRow('外出1時間の確認通知', '<span class="sw on"></span>')}
+    ${sRow('運転状態が不明でも通知', '<span class="sw on"></span>')}
+  </div>
+
+  <div class="s-group-hd">データと管理</div>
+  <div>
+    ${sRow('朝の体感記録', chevVal('任意'))}
+    ${sRow('接続診断', chevVal('正常'))}
+    ${sRow('データ書き出し・ライセンス', chevVal('Open-Meteo ほか'))}
+  </div>
+`;
+
+const coreFrames = [
+  frame('推移 — 24時間', '別軸3段・欠測は線を切断', { barTitle: '推移', meta: '21:14 更新', nav: '推移' }, trendsBody),
+  frame('履歴', '内部コードを排し日本語に統一', { barTitle: '履歴', nav: '履歴' }, historyBody),
+  frame('設定', '1画面に収まる構成', { barTitle: '設定', nav: '設定' }, settingsBody)
+];
+
+/* ---- Section 3: Away Notification -> Detail, Setup (2), Diagnostics ---- */
+const lockBody = `
+  <div class="lock-screen">
+    <div class="lock-clock">09:05</div>
+    <div class="lock-date">12月15日 火曜日</div>
+
+    <div class="notif-card">
+      <div class="notif-meta">
+        <span class="notif-dot">${ic('home', true)}</span>
+        <span>Room Climate · 今</span>
+      </div>
+      <div class="notif-title">外出から1時間です</div>
+      <div class="notif-body">エアコンを消し忘れている可能性があります。最後の指示は暖房 23℃（7:42）、運転状態は不明です。</div>
+    </div>
+  </div>
+`;
+
+const awayHourPts = makePts(25, f => 22.85 + 0.12 * Math.sin(f * 7) + 0.05 * f);
+const awayDetailBody = `
+  <div class="read-head">
+    <span>外出中 · 8:05から</span>
+    <span>1分前</span>
+  </div>
+  <div class="metrics" style="margin-top:8px">
+    <div class="hero-temp" style="font-size:44px">22.9<small>℃</small></div>
+    <dl class="sub-metrics">
+      <div class="sub-metric"><dt>湿度</dt><dd>44<small>%</small></dd></div>
+      <div class="sub-metric"><dt>外気</dt><dd>4.0<small>℃</small></dd></div>
+    </dl>
+  </div>
+
+  <div class="mini-chart-wrap" style="margin-top:18px">
+    <div class="mini-head">
+      <span>外出後の室温推移</span>
+      <span>8:05–9:06</span>
+    </div>
+    ${miniSparkline({
+      h: 108,
+      lo: 20, hi: 24,
+      points: awayHourPts,
+      ticks: [[0, '8:05'], [0.5, '8:35'], [1, '9:06']]
+    })}
+  </div>
+
+  <div class="ctrl-list" style="margin-top:18px">
+    <div class="ctrl-row">
+      <div class="ctrl-main">
+        <div class="ctrl-label">最後の指示</div>
+        <div class="ctrl-val"><span>暖房 23℃</span><span class="time-note">7:42（その後の停止指示なし）</span></div>
+        <div class="ctrl-sub">運転状態は不明</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-stack">
+    <div class="quiet-foot" style="text-align:center;margin-bottom:2px">外出中は自動で停止しません</div>
+    <span class="btn btn-lg btn-fill">停止（OFF）を送る</span>
+    <span class="btn btn-lg btn-text">何もしない</span>
+  </div>
+`;
+
+function progBar(step, total = 4) {
+  return `<div class="prog-bar">${Array.from({ length: total }, (_, i) =>
+    `<i class="${i < step ? 'done' : ''}"></i>`
+  ).join('')}</div>`;
+}
+
+function rangeSlider(label, lo, hi) {
+  const pct = v => ((v - 16) / 12 * 100).toFixed(1);
+  return `<div class="range-block">
+    <div class="range-top"><span>${label}</span><strong>${lo}–${hi}℃</strong></div>
+    <div class="slider-track">
+      <div class="slider-rail"></div>
+      <div class="slider-fill" style="left:${pct(lo)}%;width:${(pct(hi) - pct(lo)).toFixed(1)}%"></div>
+      <div class="slider-knob" style="left:${pct(lo)}%"></div>
+      <div class="slider-knob" style="left:${pct(hi)}%"></div>
+    </div>
+  </div>`;
+}
+
+const setup1Body = `
+  ${progBar(1, 4)}
+  <h4 class="setup-h">サーバーに接続</h4>
+
+  <div class="field-group">
+    <span class="field-label">接続先 URL</span>
+    <div class="field-box"><span>https://climate.example.workers.dev</span></div>
+  </div>
+
+  <div class="field-group">
+    <span class="field-label">アクセストークン</span>
+    <div class="field-box">
+      <span>••••••••••••••••••••</span>
+      <span class="field-act">貼り付け</span>
+    </div>
+  </div>
+
+  <span class="btn btn-lg btn-tonal" style="margin-top:4px">接続を確認</span>
+
+  <div class="check-list">
+    <div class="check-row"><span>${ic('check', true)}サーバー</span><span>接続済み</span></div>
+    <div class="check-row"><span>${ic('check', true)}温湿度センサー</span><span>22.4℃（1分前）</span></div>
+    <div class="check-row"><span>${ic('check', true)}エアコン操作経路</span><span>確認済み</span></div>
+  </div>
+
+  <div class="bottom-stack">
+    <span class="btn btn-lg btn-fill">次へ</span>
+  </div>
+`;
+
+const setup2Body = `
+  ${progBar(4, 4)}
+  <h4 class="setup-h">快適帯と就寝時間</h4>
+
+  <div class="seg" style="margin-bottom:8px">
+    <span class="on">暖房</span><span>冷房</span>
+  </div>
+
+  ${rangeSlider('日中の快適帯', 20, 24)}
+  ${rangeSlider('就寝中の快適帯', 20, 23)}
+
+  <div class="time-pair">
+    <div>
+      <span class="field-label">就寝</span>
+      <div class="field-box"><span>23:30</span></div>
+    </div>
+    <div>
+      <span class="field-label">起床</span>
+      <div class="field-box"><span>06:30</span></div>
+    </div>
+  </div>
+
+  <div class="s-row">
+    <div class="s-label">就寝中の自動調整を延長<small>就寝前に在宅なら起床1時間後まで継続</small></div>
+    <span class="sw on"></span>
+  </div>
+
+  <div class="s-row" style="border-bottom:0">
+    <div class="s-label">開始時の動作モード</div>
+    <span class="s-val">観測のみ</span>
+  </div>
+
+  <div class="bottom-stack">
+    <span class="btn btn-lg btn-fill">観測のみで始める</span>
+  </div>
+`;
+
+const kv = (k, v) => `<dl class="kv"><dt>${k}</dt><dd>${v}</dd></dl>`;
+
+const diagBody = `
+  <div class="d-hd">サーバー・制御</div>
+  ${kv('releaseId', '2026.12.15-r2')}
+  ${kv('lastTickAt', '01:19:02 (58s ago)')}
+  ${kv('controlRevision', '1842')}
+  ${kv('mode / armed', 'auto / true')}
+
+  <div class="d-hd">センサー・外気</div>
+  ${kv('lastSensorFetchAt', '01:19:03')}
+  ${kv('sensorTimestampQuality', 'timestamp_unknown')}
+  ${kv('lastWeatherAt', '01:15:10 (Open-Meteo)')}
+
+  <div class="d-hd">推論・指示</div>
+  ${kv('lastDecisionAt', '01:00:04')}
+  ${kv('provider', 'openai')}
+  ${kv('providerHealth', 'openai:ok / workers-ai:ok / rule:ok')}
+  ${kv('dailyAttempts', '18 / 100')}
+  ${kv('tokensToday', 'in 14,820 / out 1,240')}
+  ${kv('lastCommandResult', 'api_accepted (00:42)')}
+  ${kv('outcome_unknown (24h)', '1')}
+
+  <div class="d-hd">在宅・lease・通知</div>
+  ${kv('lastPresenceEvidenceAt', '23:10:42 fresh_location')}
+  ${kv('lastDeviceContactAt', '01:04:30')}
+  ${kv('sleepPresenceLease', 'active until 07:30')}
+  ${kv('installEpoch / seq', 'e-07 / 5123 (outbox:0)')}
+  ${kv('pushHealth / fid', 'ok / …a91f')}
+
+  <div class="diag-actions">
+    <span class="btn btn-out">診断情報をコピー</span>
+    <span class="btn btn-out">再取得</span>
+  </div>
+`;
+
+const subFrames = [
+  frame('外出1時間通知', 'ロック画面・タップで詳細へ', { time: '09:05', dark: true, noBar: true, bodyStyle: 'padding:0' }, lockBody),
+  frame('外出の確認（詳細）', '最新値と推移を確認して手動停止', { time: '09:06', barTitle: '外出の確認', back: true }, awayDetailBody),
+  frame('初回設定 1 / 4 — 接続', '代表画面 1: URL・トークン・疎通確認', { time: '20:40', barTitle: '初回設定', meta: '1 / 4' }, setup1Body),
+  frame('初回設定 4 / 4 — 快適帯と就寝', '代表画面 2: 長文説明を排し部品で構成', { time: '20:43', barTitle: '初回設定', back: true, meta: '4 / 4' }, setup2Body),
+  frame('接続診断', '内部用語・測定時刻品質・トークン数を集約', { time: '01:20', barTitle: '接続診断', back: true, meta: '01:20' }, diagBody)
+];
+
+document.getElementById('app').innerHTML = `
+  <section class="sec-group" id="sec-home">
+    <h2>ホーム（6状態 + ダーク版）</h2>
+    <div class="grid">${homeFrames.join('')}</div>
+  </section>
+  <section class="sec-group" id="sec-core">
+    <h2>推移（24時間）・履歴・設定</h2>
+    <div class="grid">${coreFrames.join('')}</div>
+  </section>
+  <section class="sec-group" id="sec-sub">
+    <h2>外出1時間通知 → 詳細・初回設定（代表2画面）・接続診断</h2>
+    <div class="grid">${subFrames.join('')}</div>
+  </section>
+`;
+</script>
+</body>
+</html>
