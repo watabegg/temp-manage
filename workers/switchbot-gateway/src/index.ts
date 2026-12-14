@@ -33,7 +33,13 @@ export default class Gateway extends WorkerEntrypoint<Env> {
       return { ok: true, reading };
     } catch (error) {
       // RPC transports only this allowlisted code, never upstream errors or credentials.
-      return { ok: false, reason: sensorFailureReason(error) };
+      const reason = sensorFailureReason(error);
+      if (reason === "rpc_error")
+        console.error("sensor_unexpected", {
+          name: error instanceof Error ? error.name : typeof error,
+          message: error instanceof Error ? error.message.slice(0, 160) : "",
+        });
+      return { ok: false, reason };
     }
   }
   async sendConfiguredAcState(

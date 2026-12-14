@@ -779,6 +779,11 @@ export class HomeService {
         r.sensorHealthy = false;
         const reason = sensorFailureReason(sensor.reason),
           at = iso(this.now());
+        if (reason === "rpc_error")
+          console.error("sensor_unexpected", {
+            name: sensor.reason instanceof Error ? sensor.reason.name : typeof sensor.reason,
+            message: sensor.reason instanceof Error ? sensor.reason.message.slice(0, 160) : "",
+          });
         this.repo.job(id(), "sensor_failure:" + slot, "diagnostic", {
           code: "sensor_fetch_failed",
           reason,

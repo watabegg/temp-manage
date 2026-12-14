@@ -149,7 +149,12 @@ let js = standalone(ajv, refs).replace(
 let importId = 0;
 js = js.replace(/require\("([^"]+)"\)\.default/g, (_, path) => {
   const id = "runtime" + importId++;
-  jsImports.push(`import ${id} from '${path}.js';`);
+  // CJS interop differs between Node (vitest) and the workerd bundle: the default
+  // import may be the function itself or a { default: fn } wrapper.
+  jsImports.push(
+    `import ${id}Module from '${path}.js';`,
+    `const ${id} = typeof ${id}Module === "function" ? ${id}Module : ${id}Module.default;`,
+  );
   return id;
 });
 fs.writeFileSync(
