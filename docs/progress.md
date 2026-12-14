@@ -42,3 +42,11 @@
 ## 署名鍵（2026-12-15）
 - release keystore: ~/.config/room-climate/release.jks（PKCS12, alias roomclimate, chmod 600）。パスワード等は ~/.config/room-climate/signing.env（chmod 600, Git 外）。ビルド時は `set -a; . ~/.config/room-climate/signing.env; set +a` してから assembleRelease。
 - Android UI を astra 版へ合わせる Codex タスク実行中（.orch/android-ui.md）。
+
+## Cloudflare（2026-12-15）
+- アカウント: 個人用 "<account email>'s Account"（CLOUDFLARE_ACCOUNT_ID=<CLOUDFLARE_ACCOUNT_ID> を deploy 時に指定。他アカウントは別プロジェクト用）。
+- staging 配備済み: room-climate-staging（https://room-climate-staging.watabegg.workers.dev）, room-climate-gateway-staging（公開URL 404）。
+- Secret ファイル: ~/.config/room-climate/{staging,production}-{climate,gateway}.secrets（600）。APP_TOKEN は {env}-app-token。OpenAI/FCM/SwitchBot は現在 UNSET プレースホルダー。
+- smoke: 無認証/誤トークン 401、正トークン 200（初回のみ一時的に 503）。mode=shadow, actuationArmed=false。
+- 未確認: Cron tick（配備直後 lastTickAt=null、反映待ち）。
+- UI: ユーザーが astra も不満 → Gemini 4 Carbon High に fable/astra 中間・説明削減版を依頼（docs/ui-carbon/）。Android UI レーンは astra 基準で走行中、carbon 採用なら再調整。

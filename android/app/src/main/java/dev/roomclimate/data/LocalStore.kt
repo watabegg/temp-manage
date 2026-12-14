@@ -46,7 +46,7 @@ data class CacheRow(@PrimaryKey val key: String, val body: String, val fetchedAt
 data class CommandLookup(@PrimaryKey val idempotencyKey: String, val body: String, val createdAt: String,
                          val commandId: String? = null, val unresolved: Boolean = true)
 @Entity(tableName = "feedback_outbox")
-data class FeedbackRow(@PrimaryKey val requestId: String, val rating: String, val observedAt: String)
+data class FeedbackRow(@PrimaryKey val requestId: String, val rating: String, val observedAt: String, val note: String? = null)
 @Dao interface ClimateDao {
     @Query("SELECT * FROM identity WHERE singleton=1") suspend fun identity(): Identity?
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun identity(value: Identity)
@@ -64,7 +64,7 @@ data class FeedbackRow(@PrimaryKey val requestId: String, val rating: String, va
     @Query("SELECT * FROM feedback_outbox ORDER BY observedAt LIMIT 100") suspend fun pendingFeedback(): List<FeedbackRow>
     @Query("DELETE FROM feedback_outbox WHERE requestId=:id") suspend fun ackFeedback(id: String)
 }
-@Database(entities=[Identity::class,PresenceRow::class,CacheRow::class,CommandLookup::class,FeedbackRow::class],version=1,exportSchema=true)
+@Database(entities=[Identity::class,PresenceRow::class,CacheRow::class,CommandLookup::class,FeedbackRow::class],version=2,exportSchema=true,autoMigrations=[AutoMigration(from=1,to=2)])
 abstract class ClimateDb: RoomDatabase() {
     abstract fun dao(): ClimateDao
     companion object {

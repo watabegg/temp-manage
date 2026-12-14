@@ -35,13 +35,14 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
             repository.loadCache()
             val c=graph.config.current()
             if(!c.setupComplete && !observedSetup)screen.value=Screen.Setup
-            if(c.baseUrl.isNotEmpty()) repository.refresh()
+            if(c.baseUrl.isNotEmpty()) {repository.refresh();repository.loadSeries(6);repository.loadEvents()}
         }
         viewModelScope.launch { while(true) { now.value=repository.estimatedServerNow() ?: graph.clock.wallNow();delay(30_000) } }
     }
     fun open(value: Screen) {
         observedSetup=true
         screen.value=value
+        if(value==Screen.Home)viewModelScope.launch(Dispatchers.IO){repository.loadSeries(6);repository.loadEvents()}
         if(value==Screen.Trend) { series(rangeHours.value);events() }
         if(value==Screen.History)events()
         if(value==Screen.Morning)viewModelScope.launch(Dispatchers.IO){repository.loadSeries(24)}
@@ -87,7 +88,7 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     fun series(hours: Int) {rangeHours.value=hours;viewModelScope.launch(Dispatchers.IO){repository.loadSeries(hours)}}
     fun testNotification() {viewModelScope.launch(Dispatchers.IO){repository.testNotification()}}
     fun evaluate() {viewModelScope.launch(Dispatchers.IO){repository.evaluate()}}
-    fun feedback(rating: FeedbackRequestRating) {viewModelScope.launch(Dispatchers.IO){repository.feedback(rating);ClimateWork.feedback(graph.context)}}
+    fun feedback(rating: FeedbackRequestRating, observedAt: Instant?, note: String?) {viewModelScope.launch(Dispatchers.IO){repository.feedback(rating,observedAt,note);ClimateWork.feedback(graph.context)}}
     fun currentLocation(done: (Double,Double)->Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val location=graph.presence.freshLocation()
@@ -107,11 +108,11 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
             } catch(e: Exception) {if(e is CancellationException)throw e;localMessage.value=R.string.error_invalid_request}
         }
     }
-    fun completeSetup(context: Context,extension: Boolean,done: ()->Unit) {
+    fun completeSetup(context: Context,extension: Boolean,mode: CommonMode=CommonMode.monitor,done: ()->Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val values=state.value.settings?.settings ?: return@launch
             if(repository.settings(values.copy(sleep=values.sleep.copy(allowPresenceExtension=extension)))==null)return@launch
-            if(repository.session("mode",CommonMode.monitor,false)==null)return@launch
+            if(repository.session("mode",mode,false)==null)return@launch
             graph.config.completed(true);ClimateWork.reconcile(context)
             withContext(Dispatchers.Main){done();open(Screen.Home)}
         }

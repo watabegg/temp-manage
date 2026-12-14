@@ -79,8 +79,8 @@ import java.time.LocalTime
         Action(R.string.action_save,lat.isNotBlank()&&lon.isNotBlank()) {vm.saveHome(lat,lon,inner,outer,context,onSaved)}
     }
 }
-@Composable fun Field(value: String,onChange: (String)->Unit,key: Int,keyboard: KeyboardType=KeyboardType.Decimal) {
-    OutlinedTextField(value,onChange,label={Label(key)},keyboardOptions=KeyboardOptions(keyboardType=keyboard),modifier=Modifier.fillMaxWidth(),singleLine=true)
+@Composable fun Field(value: String,onChange: (String)->Unit,key: Int,keyboard: KeyboardType=KeyboardType.Decimal,enabled: Boolean=true) {
+    OutlinedTextField(value,onChange,label={Label(key)},keyboardOptions=KeyboardOptions(keyboardType=keyboard),modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=enabled)
 }
 @Composable fun Permissions(vm: ClimateViewModel) {
     val context=LocalContext.current
@@ -108,7 +108,7 @@ import java.time.LocalTime
         dismissButton={TextButton({disclosure=false}){Label(R.string.action_cancel)}})
 }
 
-@Composable fun SettingsEditor(vm: ClimateViewModel,state: ClimateState,onSaved: ()->Unit = {}) {
+@Composable fun SettingsEditor(vm: ClimateViewModel,state: ClimateState,onSaved: ()->Unit = {},showPresence: Boolean=true) {
     val confirmed=state.settings?.settings ?: return
     var season by remember(confirmed){mutableStateOf(confirmed.season)}
     var heatDayMin by remember(confirmed){mutableStateOf(number(confirmed.comfortBands.heat.day.minC))}
@@ -129,15 +129,15 @@ import java.time.LocalTime
             FilterChip(season==CommonSeason.cool,{season=CommonSeason.cool},label={Label(R.string.season_cool)},modifier=Modifier.heightIn(min=48.dp))
         }
         Label(R.string.settings_band_day)
-        if(season==CommonSeason.heat) {Field(heatDayMin,{heatDayMin=it},R.string.band_min);Field(heatDayMax,{heatDayMax=it},R.string.band_max)}
-        else {Field(coolDayMin,{coolDayMin=it},R.string.band_min);Field(coolDayMax,{coolDayMax=it},R.string.band_max)}
+        if(season==CommonSeason.heat) {Field(heatDayMin,{heatDayMin=it},R.string.band_min,enabled=state.connected&&!state.busy&&!state.uncertainMutation);Field(heatDayMax,{heatDayMax=it},R.string.band_max,enabled=state.connected&&!state.busy&&!state.uncertainMutation)}
+        else {Field(coolDayMin,{coolDayMin=it},R.string.band_min,enabled=state.connected&&!state.busy&&!state.uncertainMutation);Field(coolDayMax,{coolDayMax=it},R.string.band_max,enabled=state.connected&&!state.busy&&!state.uncertainMutation)}
         Label(R.string.settings_band_sleep)
-        if(season==CommonSeason.heat) {Field(heatSleepMin,{heatSleepMin=it},R.string.band_min);Field(heatSleepMax,{heatSleepMax=it},R.string.band_max)}
-        else {Field(coolSleepMin,{coolSleepMin=it},R.string.band_min);Field(coolSleepMax,{coolSleepMax=it},R.string.band_max)}
-        Field(start,{start=it},R.string.sleep_start,KeyboardType.Text);Field(end,{end=it},R.string.sleep_end,KeyboardType.Text)
-        Toggle(R.string.settings_sleep_lease,extension){extension=it};Label(R.string.setup_sleep_limit)
-        Toggle(R.string.settings_notif_unknown,reminders){reminders=it}
-        Action(R.string.action_save,state.connected && !state.busy) {
+        if(season==CommonSeason.heat) {Field(heatSleepMin,{heatSleepMin=it},R.string.band_min,enabled=state.connected&&!state.busy&&!state.uncertainMutation);Field(heatSleepMax,{heatSleepMax=it},R.string.band_max,enabled=state.connected&&!state.busy&&!state.uncertainMutation)}
+        else {Field(coolSleepMin,{coolSleepMin=it},R.string.band_min,enabled=state.connected&&!state.busy&&!state.uncertainMutation);Field(coolSleepMax,{coolSleepMax=it},R.string.band_max,enabled=state.connected&&!state.busy&&!state.uncertainMutation)}
+        Field(start,{start=it},R.string.sleep_start,KeyboardType.Text,enabled=state.connected&&!state.busy&&!state.uncertainMutation);Field(end,{end=it},R.string.sleep_end,KeyboardType.Text,enabled=state.connected&&!state.busy&&!state.uncertainMutation)
+        if(showPresence){Toggle(R.string.settings_sleep_extension,extension){extension=it};Label(R.string.onboarding_sleep_continue_limit)
+        Toggle(R.string.settings_remind_unknown_toggle,reminders){reminders=it}}
+        Action(R.string.action_save,state.connected && !state.busy && !state.uncertainMutation) {
             try {
                 val settings=SettingsValues(season,SettingsValuesComfortBands(
                     SettingsValuesComfortBandsHeat(SettingsBand(heatDayMin.toDouble(),heatDayMax.toDouble()),SettingsBand(heatSleepMin.toDouble(),heatSleepMax.toDouble())),
@@ -148,65 +148,114 @@ import java.time.LocalTime
         }
     }
 }
-@Composable fun Toggle(key: Int,checked: Boolean,onChecked: (Boolean)->Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min=56.dp).clickable {onChecked(!checked)},horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text(stringResource(key),Modifier.weight(1f));Switch(checked,onChecked)
+@Composable fun Toggle(key: Int,checked: Boolean,enabled: Boolean=true,onChecked: (Boolean)->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=56.dp).clickable(enabled=enabled) {onChecked(!checked)},horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+        Text(stringResource(key),Modifier.weight(1f));Switch(checked,onChecked,enabled=enabled)
+    }
+}
+@Composable fun SettingsRow(key: Int,value: String?=null,onClick: ()->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=50.dp).clickable(onClick=onClick).padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+        Text(stringResource(key),Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge)
+        if(value!=null)Text(value,Modifier.weight(.8f),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Glyph(ClimateGlyph.Next)
+    }
+}
+@Composable fun ModeChoices(selected: CommonMode,onSelect: (CommonMode)->Unit) {
+    CommonMode.entries.forEach {mode->
+        Row(Modifier.fillMaxWidth().heightIn(min=56.dp).selectableMode(selected==mode){onSelect(mode)},verticalAlignment=Alignment.CenterVertically) {
+            RadioButton(selected==mode,{onSelect(mode)})
+            Column {Label(modeLabel(mode));SmallLabel(when(mode){CommonMode.monitor->R.string.home_mode_monitor_note;CommonMode.shadow->R.string.home_mode_shadow_note;else->R.string.armed_disclosure})}
+        }
+    }
+}
+fun Modifier.selectableMode(selected: Boolean,onClick: ()->Unit) = this.then(Modifier.clickable(onClick=onClick).semantics{this.selected=selected;role=Role.RadioButton})
+fun modeLabel(mode: CommonMode?) = when(mode){CommonMode.auto->R.string.home_mode_auto;CommonMode.shadow->R.string.home_mode_shadow;else->R.string.home_mode_monitor}
+@Composable fun SettingsOverview(state: ClimateState,cfg: LocalConfig,onEdit: (String)->Unit,onPause: ()->Unit,onToggle: (SettingsValues)->Unit) {
+    if(!state.connected)Box(Modifier.padding(horizontal=20.dp)){Banner(stringResource(R.string.settings_save_offline_blocked))}
+    val settings=state.settings?.settings
+    Section(R.string.settings_section_climate) {
+        SettingsRow(R.string.settings_mode,stringResource(modeLabel(state.status?.control?.mode))){onEdit("mode")}
+        val band=settings?.let{if(it.season==CommonSeason.heat)it.comfortBands.heat.day else it.comfortBands.cool.day}
+        SettingsRow(R.string.settings_season,if(band!=null)stringResource(R.string.settings_band_value,stringResource(if(settings.season==CommonSeason.heat)R.string.season_heat else R.string.season_cool),number(band.minC),number(band.maxC))else null){onEdit("climate")}
+        SettingsRow(R.string.settings_night,settings?.let{stringResource(R.string.sleep_times,it.sleep.start,it.sleep.end)}){onEdit("climate")}
+        TextButton(onPause,Modifier.heightIn(min=48.dp),enabled=state.connected&&!state.busy&&!state.uncertainMutation){Label(if(state.status?.control?.paused==true)R.string.home_action_resume_auto else R.string.home_action_pause_auto)}
+    }
+    HorizontalDivider(Modifier.padding(horizontal=20.dp))
+    Section(R.string.settings_section_presence) {
+        SettingsRow(R.string.settings_radius,stringResource(R.string.radius_value,cfg.innerM.toInt(),cfg.outerM.toInt())){onEdit("location")}
+        if(settings!=null) {
+            Toggle(R.string.settings_sleep_extension,settings.sleep.allowPresenceExtension,enabled=state.connected&&!state.busy&&!state.uncertainMutation){onEdit("extension")}
+            Toggle(R.string.settings_remind_unknown_toggle,settings.remindWhenUnknown,enabled=state.connected&&!state.busy&&!state.uncertainMutation){onToggle(settings.copy(remindWhenUnknown=it))}
+            SmallLabel(R.string.settings_remind_unknown_note)
+        }
+        SettingsRow(R.string.settings_test){onEdit("permissions")}
+    }
+    HorizontalDivider(Modifier.padding(horizontal=20.dp))
+    Section(R.string.settings_export_licenses) {
+        SettingsRow(R.string.settings_section_diagnostics){onEdit("diagnostics")}
+        SettingsRow(R.string.settings_export){onEdit("export")}
+        SettingsRow(R.string.settings_licenses){onEdit("licenses")}
+        SettingsRow(R.string.settings_token_reset){onEdit("connection")}
     }
 }
 @Composable fun SettingsScreen(vm: ClimateViewModel,state: ClimateState,cfg: LocalConfig) {
     val context=LocalContext.current
+    var edit by rememberSaveable{mutableStateOf<String?>(null)}
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)vm.export(context,uri)}
-    SettingsEditor(vm,state)
-    Section(R.string.settings_group_auto) {
-        CommonMode.entries.forEach { mode->Action(when(mode){CommonMode.monitor->R.string.mode_monitor;CommonMode.shadow->R.string.mode_shadow;CommonMode.auto->R.string.mode_auto},manualEnabled(state,vm)){
-            vm.session("mode",mode,false)
-        } }
-        Label(R.string.armed_disclosure)
-        Action(R.string.armed_label,manualEnabled(state,vm) && state.status?.control?.mode==CommonMode.auto){vm.session("mode",CommonMode.auto,true)}
-        Action(R.string.home_action_pause,manualEnabled(state,vm)){vm.session("pause")}
+    when(edit) {
+        "climate"->{Action(R.string.common_back){edit=null};SettingsEditor(vm,state,onSaved={edit=null})}
+        "permissions"->{Action(R.string.common_back){edit=null};Permissions(vm)}
+        "mode"->Section(R.string.onboarding_mode_select_title) {
+            var selected by remember{mutableStateOf(state.status?.control?.mode ?: CommonMode.monitor)}
+            ModeChoices(selected){selected=it}
+            Action(R.string.action_save,manualEnabled(state,vm)){vm.session("mode",selected,false);edit=null}
+            Label(R.string.armed_disclosure)
+            Action(R.string.armed_label,manualEnabled(state,vm)&&state.status?.control?.mode==CommonMode.auto){vm.session("mode",CommonMode.auto,true)}
+            Action(R.string.common_back){edit=null}
+        }
+        "extension"->Section(R.string.onboarding_sleep_continue_title) {
+            Label(R.string.onboarding_sleep_continue_note);Label(R.string.onboarding_sleep_continue_limit)
+            listOf(true,false).forEach{value->Action(if(value)R.string.onboarding_sleep_continue_enable else R.string.onboarding_sleep_continue_disable,manualEnabled(state,vm)){
+                state.settings?.let{vm.saveSettings(it.settings.copy(sleep=it.settings.sleep.copy(allowPresenceExtension=value)),it.version){edit=null}}
+            }}
+            Action(R.string.common_back){edit=null}
+        }
+        else->SettingsOverview(state,cfg,{key->when(key){
+            "location"->vm.open(Screen.HomeLocation);"diagnostics"->vm.open(Screen.Diagnostics);"licenses"->vm.open(Screen.Licenses)
+            "connection"->vm.open(Screen.Connection);"export"->if(state.connected)export.launch("room-climate.json");else->edit=key
+        }},{vm.session(if(state.status?.control?.paused==true)"resume" else "pause")},{values->state.settings?.let{vm.saveSettings(values,it.version)}})
     }
-    Permissions(vm)
-    Section(R.string.settings_group_presence) {
-        Label(if(cfg.homeConfigured)R.string.home_set else R.string.home_not_set)
-        Action(R.string.settings_home_location){vm.open(Screen.HomeLocation)}
-    }
-    Section(R.string.settings_group_connection) {
-        Action(R.string.settings_token_reset){vm.open(Screen.Connection)}
-        Action(R.string.settings_diag){vm.open(Screen.Diagnostics)}
-    }
-    Section(R.string.settings_group_data) {
-        Action(R.string.settings_morning){vm.open(Screen.Morning)}
-        Label(R.string.export_period)
-        Action(R.string.export_title,state.connected){export.launch("room-climate.json")}
-    }
-    Section(R.string.settings_group_about) {
-        Label(R.string.api_message,BuildConfig.VERSION_NAME)
-        Action(R.string.settings_license){vm.open(Screen.Licenses)}
-    }
-    DebugPanel(vm)
 }
 @Composable fun SetupScreen(vm: ClimateViewModel,state: ClimateState,cfg: LocalConfig) {
-    var step by rememberSaveable {mutableIntStateOf(0)}
-    var extensionChoice by rememberSaveable {mutableStateOf<Boolean?>(null)}
+    var step by rememberSaveable{mutableIntStateOf(0)}
+    var extensionChoice by rememberSaveable{mutableStateOf<Boolean?>(null)}
+    var selectedMode by rememberSaveable{mutableStateOf(CommonMode.monitor)}
     val context=LocalContext.current
-    Label(R.string.setup_step_generic,step+1,modifier=Modifier.padding(16.dp))
-    LinearProgressIndicator(progress={(step+1)/5f},modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp))
+    SetupProgress(step)
     when(step) {
         0->ConnectionForm(vm,state,cfg)
         1->HomeLocationForm(vm,cfg)
         2->Permissions(vm)
-        3->SettingsEditor(vm,state){step=4}
-        4->Section(R.string.setup_5_title) {
-            Label(R.string.setup_lease_why);Label(R.string.setup_sleep_limit);Label(R.string.setup_weather_privacy)
-            Action(R.string.choice_enable){extensionChoice=true}
-            Action(R.string.choice_disable){extensionChoice=false}
-            if(extensionChoice!=null)Label(if(extensionChoice==true)R.string.choice_enable else R.string.choice_disable)
-            Label(R.string.setup_initial_mode_sub)
-        }
+        3->SettingsEditor(vm,state,onSaved={step=4},showPresence=false)
+        4->SleepChoice(extensionChoice){extensionChoice=it}
+        5->Section(R.string.onboarding_mode_select_title) {ModeChoices(selectedMode){selectedMode=it};Label(R.string.onboarding_mode_confirm)}
     }
-    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        if(step==4)Action(R.string.setup_completed_monitor,extensionChoice!=null && state.connected && !state.busy,filled=true){vm.completeSetup(context,extensionChoice==true){}}
-        else if(step!=3)Action(R.string.setup_next,step!=0 || state.connected,filled=true){step++}
-        if(step>0)Action(R.string.setup_back){step--}
+    Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        if(step==5)Action(R.string.onboarding_done,extensionChoice!=null&&state.connected&&!state.busy,filled=true){vm.completeSetup(context,extensionChoice==true,selectedMode){}}
+        else if(step!=3)Action(R.string.common_next,(step!=0 || state.connected)&&(step!=4 || extensionChoice!=null),filled=true){step++}
+        if(step==1 || step==2)Action(if(step==1)R.string.onboarding_location_skip else R.string.onboarding_permissions_skip){step++}
+        if(step>0)Action(R.string.common_back){step--}
+    }
+}
+@Composable fun SetupProgress(step: Int) {
+    Label(R.string.onboarding_step_progress,step+1,modifier=Modifier.padding(20.dp))
+    LinearProgressIndicator(progress={(step+1)/6f},modifier=Modifier.fillMaxWidth().padding(horizontal=20.dp))
+}
+@Composable fun SleepChoice(selected: Boolean?,onSelect: (Boolean)->Unit) {
+    Section(R.string.onboarding_sleep_continue_title) {
+        Label(R.string.onboarding_sleep_continue_note);Label(R.string.onboarding_sleep_continue_limit)
+        listOf(true,false).forEach{value->Row(Modifier.fillMaxWidth().heightIn(min=56.dp).selectableMode(selected==value){onSelect(value)},verticalAlignment=Alignment.CenterVertically){
+            RadioButton(selected==value,{onSelect(value)});Label(if(value)R.string.onboarding_sleep_continue_enable else R.string.onboarding_sleep_continue_disable)
+        }}
     }
 }

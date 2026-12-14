@@ -36,24 +36,23 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-fun localTime(value: String?): String = value?.let { runCatching { DateTimeFormatter.ofPattern("M/d H:mm",Locale.JAPAN).withZone(ZoneId.of("Asia/Tokyo")).format(Instant.parse(it)) }.getOrNull() } ?: "—"
-fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.1f",it).removeSuffix(".0") } ?: "—"
+fun localTime(value: String?): String = value?.let { runCatching { DateTimeFormatter.ofPattern("M/d H:mm",Locale.JAPAN).withZone(ZoneId.of("Asia/Tokyo")).format(Instant.parse(it)) }.getOrNull() } ?: "--"
+fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.1f",it).removeSuffix(".0") } ?: "--"
 
 @Composable fun Label(@StringRes key: Int,vararg args: Any,modifier: Modifier=Modifier) { Text(stringResource(key,*args),modifier) }
 @Composable fun Section(@StringRes title: Int,content: @Composable ColumnScope.()->Unit) {
-    HorizontalDivider()
-    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(title),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics { heading() })
+    Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(title),style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onSurface,modifier=Modifier.semantics { heading() })
         content()
     }
 }
 @Composable fun Action(@StringRes title: Int,enabled: Boolean=true,filled: Boolean=false,onClick: ()->Unit) {
-    if(filled) Button(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled){Label(title)}
-    else OutlinedButton(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled){Label(title)}
+    if(filled) Button(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=MaterialTheme.shapes.medium){Label(title)}
+    else OutlinedButton(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=MaterialTheme.shapes.medium){Label(title)}
 }
 @Composable fun Banner(text: String,error: Boolean=false,onClick: (()->Unit)?=null) {
     val colors=MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().background(if(error)colors.errorContainer else colors.surfaceVariant).padding(horizontal=16.dp,vertical=8.dp)
+    Row(Modifier.fillMaxWidth().background(if(error)colors.tertiaryContainer else colors.surfaceVariant,MaterialTheme.shapes.medium).padding(horizontal=16.dp,vertical=8.dp)
         .semantics { liveRegion=LiveRegionMode.Polite },verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         WarningGlyph(error)
         Text(text,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
@@ -69,8 +68,8 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
     }
 }
 @Composable fun navTitle(screen: Screen): String = stringResource(when(screen) {
-    Screen.Home->R.string.nav_home; Screen.Trend->R.string.nav_trend;Screen.History->R.string.nav_history;Screen.Settings->R.string.nav_settings
-    Screen.Setup->R.string.app_name;Screen.Diagnostics->R.string.settings_diag;Screen.Morning->R.string.settings_morning;Screen.Away->R.string.away_title
+    Screen.Home->R.string.app_name; Screen.Trend->R.string.nav_trends;Screen.History->R.string.nav_history;Screen.Settings->R.string.nav_settings
+    Screen.Setup->R.string.app_name;Screen.Diagnostics->R.string.settings_diag;Screen.Morning->R.string.home_morning_log_cta;Screen.Away->R.string.away_detail_title
     Screen.Detail->R.string.events_detail;Screen.Connection->R.string.setup_1_title;Screen.HomeLocation->R.string.setup_2_title;Screen.Licenses->R.string.settings_license
 })
 @Composable fun ClimateRoot(vm: ClimateViewModel) {
@@ -87,26 +86,13 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
     val onEnabled=canSendManual(state,true,vm.repository.serverNow())
     Scaffold(containerColor=MaterialTheme.colorScheme.background,
         topBar={ Column {
-            TopAppBar(title={Text(navTitle(screen))},navigationIcon={if(!main && screen!=Screen.Setup)TextButton({vm.back()}){Label(R.string.action_back)}},
-                actions={if(screen!=Screen.Setup)TextButton({vm.refresh()},enabled=!state.busy){Label(R.string.action_refresh)}})
+            TopAppBar(title={Text(navTitle(screen),style=MaterialTheme.typography.headlineSmall)},colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface),navigationIcon={if(!main && screen!=Screen.Setup)IconButton({vm.back()},Modifier.semantics{contentDescription=context.getString(R.string.common_back)}){Glyph(ClimateGlyph.Back)}},
+                actions={if(screen==Screen.Home)IconButton({vm.open(Screen.Morning)},Modifier.semantics{contentDescription=context.getString(R.string.home_morning_log_cta)}){Glyph(ClimateGlyph.Note)};if(screen!=Screen.Setup)IconButton({vm.refresh()},Modifier.semantics{contentDescription=context.getString(R.string.common_retry_fetch)},enabled=!state.busy){Glyph(ClimateGlyph.Refresh)}})
             if(state.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         } },bottomBar={if(main)Column {
-            if(screen==Screen.Home) {
-                val content: @Composable RowScope.()->Unit = {
-                    OutlinedButton({dialog="off"},Modifier.weight(1f).heightIn(min=48.dp),enabled=manualEnabled){Label(R.string.home_action_off)}
-                    FilledTonalButton({if(state.status?.control?.paused==true)vm.session("resume") else dialog="pause"},Modifier.weight(1f).heightIn(min=48.dp),enabled=manualEnabled){
-                        Label(if(state.status?.control?.paused==true)R.string.home_action_resume else R.string.home_action_pause)
-                    }
-                }
-                if(LocalDensity.current.fontScale>=1.3f) Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Action(R.string.home_action_off,manualEnabled){dialog="off"}
-                    Action(if(state.status?.control?.paused==true)R.string.home_action_resume else R.string.home_action_pause,manualEnabled){if(state.status?.control?.paused==true)vm.session("resume")else dialog="pause"}
-                } else Row(Modifier.padding(horizontal=16.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),content=content)
-                if(!manualEnabled)Text(stringResource(if(state.busy)R.string.request_pending else if(!state.connected || state.authRequired || state.uncertainMutation)R.string.home_actions_offline_note else R.string.refresh_before_action),Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.labelSmall)
-            }
-            NavigationBar {
+            NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainer,modifier=Modifier.heightIn(min=80.dp)) {
                 listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Settings).forEach { destination ->
-                    NavigationBarItem(selected=screen==destination,onClick={vm.open(destination)},icon={NavGlyph(destination)},label={Text(navTitle(destination))})
+                    NavigationBarItem(selected=screen==destination,onClick={vm.open(destination)},icon={NavGlyph(destination)},label={Text(if(destination==Screen.Home)stringResource(R.string.nav_home) else navTitle(destination))})
                 }
             }
         }}) { padding ->
@@ -114,17 +100,17 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
             val banner = when {
                 localMessage!=null -> stringResource(localMessage!!)
                 state.authRequired -> stringResource(R.string.diag_token_invalid)
-                state.uncertainMutation -> stringResource(R.string.request_unconfirmed,localTime(state.updatedAt))
+                state.uncertainMutation -> stringResource(R.string.common_outcome_unknown)
                 state.errorCode!=null -> errorText(state.errorCode!!)
                 !healthy && cfg.homeConfigured && screen==Screen.Home -> stringResource(R.string.banner_perm_location)
-                !state.connected && cfg.baseUrl.isNotEmpty() -> stringResource(R.string.banner_offline,localTime(state.updatedAt))
+                !state.connected && cfg.baseUrl.isNotEmpty() -> stringResource(R.string.common_offline_banner,localTime(state.updatedAt))
                 else -> null
             }
-            if(banner!=null)Banner(banner,state.errorCode!=null || state.authRequired) {vm.localMessage.value=null;vm.refresh()}
+            if(banner!=null)Box(Modifier.padding(horizontal=20.dp,vertical=8.dp)){Banner(banner,state.errorCode!=null || state.authRequired) {vm.localMessage.value=null;vm.refresh()}}
             state.notice?.let { Label(when(it) {Notice.ACKNOWLEDGED->R.string.request_acknowledged;Notice.REQUEST_QUEUED->R.string.request_queued;Notice.FEEDBACK_SAVED->R.string.feedback_saved;Notice.FEEDBACK_LOCAL->R.string.morning_saved_local;Notice.HOME_SAVED->R.string.home_saved;Notice.EXPORTED->R.string.export_done},modifier=Modifier.padding(16.dp).semantics { liveRegion=LiveRegionMode.Polite }) }
             if(screen==Screen.History)HistoryScreen(vm,state) else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding()) {
                 when(screen) {
-                    Screen.Home->HomeScreen(vm,state,cfg,now,healthy,onEnabled,{setpoint=number(state.status?.acKnowledge?.lastCommand?.setpointC ?: if(state.settings?.settings?.season==CommonSeason.cool)27.0 else 22.0);dialog="set"})
+                    Screen.Home->HomeScreen(vm,state,cfg,now,healthy,onEnabled,{dialog="off"},{if(state.status?.control?.paused==true)vm.session("resume")else dialog="pause"},{setpoint=number(state.status?.acKnowledge?.lastCommand?.setpointC ?: if(state.settings?.settings?.season==CommonSeason.cool)27.0 else 22.0);dialog="set"})
                     Screen.Trend->TrendScreen(vm,state)
                     Screen.Settings->SettingsScreen(vm,state,cfg)
                     Screen.Setup->SetupScreen(vm,state,cfg)
@@ -169,11 +155,11 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
     else->stringResource(R.string.command_cool,number(command.setpointC))
 }
 @Composable fun resultText(result: CommonCommandResult?) = stringResource(when(result){
-    CommonCommandResult.api_accepted->R.string.result_accepted;CommonCommandResult.outcome_unknown->R.string.result_unknown;CommonCommandResult.failed_definite->R.string.result_failed
-    CommonCommandResult.cancelled->R.string.result_cancelled;CommonCommandResult.prepared->R.string.result_prepared;CommonCommandResult.issuing->R.string.result_issuing;null->R.string.value_unknown
+    CommonCommandResult.api_accepted->R.string.history_command_accepted;CommonCommandResult.outcome_unknown->R.string.result_unknown;CommonCommandResult.failed_definite->R.string.history_command_rejected
+    CommonCommandResult.cancelled->R.string.history_command_cancelled;CommonCommandResult.prepared->R.string.history_command_prepared;CommonCommandResult.issuing->R.string.history_command_issuing;null->R.string.value_unknown
 })
 @Composable fun NavGlyph(screen: Screen) {
-    val color=MaterialTheme.colorScheme.onSurface
+    val color=LocalContentColor.current
     Canvas(Modifier.size(24.dp)) {
         val stroke=androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx())
         val w=size.width;val h=size.height

@@ -47,6 +47,7 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencyLocking { lockAllConfigurations() }
 dependencies {
     implementation(platform(libs.compose.bom))
+    implementation(libs.compose.tooling.preview); debugImplementation(libs.compose.tooling)
     implementation(libs.compose.ui); implementation(libs.compose.foundation); implementation(libs.compose.material3)
     implementation(libs.activity.compose); implementation(libs.lifecycle.viewmodel); implementation(libs.lifecycle.runtime)
     implementation(libs.room.runtime); implementation(libs.room.ktx); ksp(libs.room.compiler)

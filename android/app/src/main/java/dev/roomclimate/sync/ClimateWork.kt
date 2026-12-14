@@ -109,7 +109,7 @@ class FeedbackSyncWorker(context: Context,params: WorkerParameters): CoroutineWo
         if(graph.config.current().baseUrl.isEmpty() || graph.vault.read()==null)return Result.success()
         return try {
             for(row in graph.db.dao().pendingFeedback()) {
-                val ack=graph.api.feedback(FeedbackRequest(row.requestId,FeedbackRequestRating.valueOf(row.rating),row.observedAt))
+                val ack=graph.api.feedback(FeedbackRequest(row.requestId,FeedbackRequestRating.valueOf(row.rating),row.observedAt,row.note))
                 if(ack.requestId==row.requestId)graph.db.dao().ackFeedback(row.requestId)
             }
             Result.success()

@@ -175,9 +175,10 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
     }
     suspend fun testNotification() = action { api.testNotification();mutable.update { it.copy(notice=Notice.REQUEST_QUEUED) } }
     suspend fun evaluate() = action { api.evaluate();mutable.update { it.copy(notice=Notice.REQUEST_QUEUED) } }
-    suspend fun feedback(rating: FeedbackRequestRating) {
+    suspend fun feedback(rating: FeedbackRequestRating, observedAt: Instant? = null, note: String? = null) {
+        require(note == null || note.length<=500)
         // Feedback is observation only; this outbox never contains control/session/settings requests.
-        db.dao().feedback(FeedbackRow(newId(),rating.name,utc(serverNow() ?: clock.wallNow())))
+        db.dao().feedback(FeedbackRow(newId(),rating.name,utc(observedAt ?: serverNow() ?: clock.wallNow()),note))
         mutable.update { it.copy(notice=Notice.FEEDBACK_LOCAL) }
     }
     fun clearNotice() { mutable.update { it.copy(notice=null,errorCode=null) } }

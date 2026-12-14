@@ -2,14 +2,13 @@ package dev.roomclimate.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -18,92 +17,127 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.roomclimate.R
 import dev.roomclimate.data.*
 import java.time.Instant
-import kotlin.math.*
 
 private data class PlotValue(val min: Double?,val max: Double?,val average: Double?,val count: Long,val gap: Boolean)
-@Composable fun TrendScreen(vm: ClimateViewModel,state: ClimateState) {
-    val hours by vm.rangeHours.collectAsStateWithLifecycle()
-    var selected by remember(state.series){mutableIntStateOf(0)}
-    Row(Modifier.padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf(6 to R.string.trend_range_6h,24 to R.string.trend_range_24h,168 to R.string.trend_range_7d).forEach{(range,label)->
-            FilterChip(hours==range,{vm.series(range)},label={Label(label)},modifier=Modifier.weight(1f).heightIn(min=48.dp))
-        }
-    }
-    val series=state.series
-    if(series==null || series.points.isEmpty()){Section(R.string.nav_trend){Label(R.string.trend_empty)};return}
-    val points=series.points
-    val index=selected.coerceIn(points.indices)
-    if(points.size>1)Slider(index.toFloat(),{selected=it.roundToInt().coerceIn(points.indices)},valueRange=0f..points.lastIndex.toFloat(),steps=(points.size-2).coerceAtLeast(0),modifier=Modifier.padding(horizontal=16.dp))
-    listOf(0,1,2).forEach { panel ->
-        val values=points.map { when(panel){
-            0->it.temperatureC.let{v->PlotValue(v.min,v.max,v.avg,v.count,v.gap)}
-            1->it.outdoorTemperatureC.let{v->PlotValue(v.min,v.max,v.avg,v.count,v.gap)}
-            else->it.relativeHumidityPct.let{v->PlotValue(v.min,v.max,v.avg,v.count,v.gap)}
-        } }
-        val label=when(panel){0->R.string.trend_indoor_title;1->R.string.trend_outdoor_title;else->R.string.trend_humidity_title}
-        val valid=values.filter{!it.gap && it.average!=null}
-        val lo=valid.mapNotNull{it.min}.minOrNull();val hi=valid.mapNotNull{it.max}.maxOrNull()
-        val summary=stringResource(R.string.trend_summary,localTime(series.from),localTime(series.to),number(lo),number(hi),values.sumOf{it.count},values.count{it.gap})
-        Section(label) {
-            Label(when(panel){0->if(hours==168)R.string.trend_indoor_note_7d else R.string.trend_indoor_note;1->R.string.outdoor_estimate_label;else->R.string.trend_humidity_ref})
-            if(panel==0)Label(R.string.trend_current_band)
-            val value=values[index]
-            Label(R.string.trend_point,localTime(points[index].at),number(value.average),number(value.min),number(value.max),value.count)
-            val bands=points.map { point ->
-                state.settings?.settings?.let {settings->
-                    val sleep=sleepWindow(Instant.parse(point.at),settings.sleep.start,settings.sleep.end)!=null
-                    when(settings.season){CommonSeason.heat->if(sleep)settings.comfortBands.heat.sleep else settings.comfortBands.heat.day;CommonSeason.cool->if(sleep)settings.comfortBands.cool.sleep else settings.comfortBands.cool.day}
-                }
-            }
-            val low=if(panel==2)0.0 else minOf(lo ?: 0.0,if(panel==0)bands.filterNotNull().minOfOrNull{it.minC} ?: (lo ?: 0.0) else (lo ?: 0.0))-1
-            val high=if(panel==2)100.0 else maxOf(hi ?: 1.0,if(panel==0)bands.filterNotNull().maxOfOrNull{it.maxC} ?: (hi ?: 1.0) else (hi ?: 1.0))+1
-            val color=when(panel){0->MaterialTheme.colorScheme.primary;1->MaterialTheme.colorScheme.onSurfaceVariant;else->MaterialTheme.colorScheme.tertiary}
-            val grid=MaterialTheme.colorScheme.outlineVariant;val marker=MaterialTheme.colorScheme.onSurface;val bandColor=MaterialTheme.colorScheme.primary.copy(alpha=.14f)
-            Canvas(Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription=summary }
-                .pointerInput(points.size){detectTapGestures {selected=(it.x/size.width*points.size).toInt().coerceIn(points.indices)}}
-                .pointerInput(points.size){detectDragGestures {change,_->change.consume();selected=(change.position.x/size.width*points.size).toInt().coerceIn(points.indices)}}) {
-                val width=size.width;val height=size.height;val step=width/points.size
-                fun y(v: Double)=height-((v-low)/(high-low)*height).toFloat()
-                fun x(i: Int)=(i+.5f)*step
-                for(i in 0..4)drawLine(grid,Offset(0f,height*i/4),Offset(width,height*i/4),1f)
-                if(panel==0)bands.forEachIndexed {i,band->if(band!=null)drawRect(bandColor,Offset(i*step,y(band.maxC)),androidx.compose.ui.geometry.Size(step,y(band.minC)-y(band.maxC)))}
-                if(panel==2)listOf(35.0,65.0).forEach{drawLine(grid,Offset(0f,y(it)),Offset(width,y(it)),2f,pathEffect=PathEffect.dashPathEffect(floatArrayOf(6f,5f)))}
-                values.forEachIndexed {i,v->
-                    if(v.gap || v.average==null) {
-                        drawRect(grid.copy(alpha=.2f),Offset(i*step,0f),androidx.compose.ui.geometry.Size(step.coerceAtLeast(1f),height))
-                        if(i==0 || !values[i-1].gap)drawLine(grid,Offset(i*step,height),Offset((i*step+20f).coerceAtMost(width),0f),1f)
-                    } else {
-                        if(hours==168 && v.min!=null && v.max!=null)drawLine(color.copy(alpha=.25f),Offset(x(i),y(v.min)),Offset(x(i),y(v.max)),step.coerceAtLeast(1f))
-                        drawCircle(color,1.5f,Offset(x(i),y(v.average)))
-                        if(i>0 && !values[i-1].gap && values[i-1].average!=null)drawLine(color,Offset(x(i-1),y(values[i-1].average!!)),Offset(x(i),y(v.average)),2.dp.toPx())
-                    }
-                }
-                drawLine(marker.copy(alpha=.6f),Offset(x(index),0f),Offset(x(index),height),1.dp.toPx())
-                if(panel==0 && hours!=168) {
-                    val from=Instant.parse(series.from).toEpochMilli();val duration=Instant.parse(series.to).toEpochMilli()-from
-                    state.events.filterIsInstance<EventsItem.Command>().forEach {event->
-                        val at=Instant.parse(event.data.dispatchedAt ?: event.data.preparedAt).toEpochMilli()
-                        if(at in from..(from+duration)) {
-                            val mx=(at-from).toFloat()/duration*width;val my=12.dp.toPx();val radius=4.dp.toPx()
-                            when {
-                                event.data.result==CommonCommandResult.outcome_unknown->{val path=Path().apply{moveTo(mx,my-radius);lineTo(mx+radius,my);lineTo(mx,my+radius);lineTo(mx-radius,my);close()};drawPath(path,marker,style=Stroke(1.5.dp.toPx()));drawLine(marker,Offset(mx,my+radius),Offset(mx,height),1f,pathEffect=PathEffect.dashPathEffect(floatArrayOf(4f,5f)))}
-                                event.data.source==CommandRecordSource.manual->drawCircle(marker,radius,Offset(mx,my),style=Stroke(1.5.dp.toPx()))
-                                event.data.desiredState.power==DesiredAcStatePower.off->drawRect(marker,Offset(mx-radius,my-radius),androidx.compose.ui.geometry.Size(radius*2,radius*2))
-                                else->{val path=Path().apply{moveTo(mx,my-radius);lineTo(mx+radius,my+radius);lineTo(mx-radius,my+radius);close()};drawPath(path,marker)}
-                            }
-                        }
-                    }
-                }
-            }
-            Label(R.string.trend_axis,number(low),number((low+high)/2),number(high))
-            Label(R.string.trend_axis,localTime(series.from),localTime(points[index].at),localTime(series.to))
-            Text(summary,style=MaterialTheme.typography.labelSmall)
-            if(values.any{it.gap})Label(R.string.trend_gap)
-        }
-    }
-    Section(R.string.nav_trend) {
-        Label(R.string.trend_markers)
-        Label(R.string.trend_command_count,state.events.filterIsInstance<EventsItem.Command>().size)
-        Label(R.string.trend_cache_at,localTime(state.seriesUpdatedAt))
+private fun SeriesBucket.value(panel: Int) = when(panel) {
+    0 -> temperatureC.let { PlotValue(it.min,it.max,it.avg,it.count,it.gap) }
+    1 -> outdoorTemperatureC.let { PlotValue(it.min,it.max,it.avg,it.count,it.gap) }
+    else -> relativeHumidityPct.let { PlotValue(it.min,it.max,it.avg,it.count,it.gap) }
+}
+fun comfortBand(settings: SettingsValues, at: Instant): SettingsBand {
+    val asleep=sleepWindow(at,settings.sleep.start,settings.sleep.end)!=null
+    return when(settings.season) {
+        CommonSeason.heat -> if(asleep)settings.comfortBands.heat.sleep else settings.comfortBands.heat.day
+        CommonSeason.cool -> if(asleep)settings.comfortBands.cool.sleep else settings.comfortBands.cool.day
     }
 }
+@Composable fun Segments(labels: List<Int>, selected: Int, onSelect: (Int)->Unit) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(0.dp)) {
+        labels.forEachIndexed { i,key ->
+            OutlinedButton({onSelect(i)},Modifier.weight(1f).heightIn(min=48.dp).semantics { this.selected=selected==i },
+                shape=when(i){0->androidx.compose.foundation.shape.RoundedCornerShape(topStart=12.dp,bottomStart=12.dp);labels.lastIndex->androidx.compose.foundation.shape.RoundedCornerShape(topEnd=12.dp,bottomEnd=12.dp);else->androidx.compose.foundation.shape.RoundedCornerShape(0.dp)},
+                contentPadding=PaddingValues(4.dp),colors=ButtonDefaults.outlinedButtonColors(containerColor=if(selected==i)MaterialTheme.colorScheme.primaryContainer else Color.Transparent)) {Label(key)}
+        }
+    }
+}
+@Composable fun TrendScreen(vm: ClimateViewModel,state: ClimateState) {
+    val hours by vm.rangeHours.collectAsStateWithLifecycle()
+    TrendContent(state,hours){vm.series(it)}
+}
+@Composable fun TrendContent(state: ClimateState,hours: Int,onRange: (Int)->Unit) {
+    Column(Modifier.padding(horizontal=20.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Segments(listOf(R.string.trends_range_6h,R.string.trends_range_24h,R.string.trends_range_7d),listOf(6,24,168).indexOf(hours)){onRange(listOf(6,24,168)[it])}
+        val series=state.series
+        if(series==null || series.points.isEmpty()) {Label(R.string.trends_empty);return@Column}
+        Text(stringResource(R.string.chart_period,localTime(series.from),localTime(series.to)),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        (0..2).forEach {panel->
+            if(panel>0)HorizontalDivider()
+            ClimatePlot(series,state.settings?.settings,state.events,panel,hours==168)
+        }
+        Label(R.string.trends_legend_command)
+        if(hours==168)Label(R.string.trends_min_max)
+        Label(R.string.chart_command_count,commandsInRange(state.events,series).size)
+        Text(stringResource(R.string.trend_cache_at,localTime(state.seriesUpdatedAt)),style=MaterialTheme.typography.bodySmall)
+    }
+}
+fun commandsInRange(events: List<EventsItem>,series: SeriesResponse) = events.filterIsInstance<EventsItem.Command>().filter {
+    val at=Instant.parse(it.data.dispatchedAt ?: it.data.preparedAt)
+    at>=Instant.parse(series.from) && at<Instant.parse(series.to)
+}
+
+/** Separate axes, stepped comfort bands, explicit holes, and diamonds for sent commands. */
+@Composable fun ClimatePlot(series: SeriesResponse,settings: SettingsValues?,events: List<EventsItem>,panel: Int=0,week: Boolean=false,mini: Boolean=false) {
+    val points=series.points
+    if(points.isEmpty()) {Label(R.string.trends_empty);return}
+    var selected by remember(series,panel){mutableIntStateOf(-1)}
+    val values=points.map{it.value(panel)}
+    val valid=values.filter{it.count>0}
+    val lo=valid.mapNotNull{it.min}.minOrNull();val hi=valid.mapNotNull{it.max}.maxOrNull()
+    val count=values.sumOf{it.count}
+    val average=if(count>0)values.sumOf{(it.average ?: 0.0)*it.count}/count else null
+    val unit=stringResource(if(panel==2)R.string.unit_humidity else R.string.unit_temperature)
+    val label=stringResource(when(panel){0->R.string.trends_panel_temp;1->R.string.trends_panel_outdoor;else->R.string.trends_panel_humidity})
+    val bands=points.map {point->settings?.let{comfortBand(it,Instant.parse(point.at))}}
+    val low=if(panel==2)0.0 else minOf(lo ?: 16.0,if(panel==0)bands.filterNotNull().minOfOrNull{it.minC} ?: 16.0 else lo ?: 0.0)-1
+    val high=if(panel==2)100.0 else maxOf(hi ?: 24.0,if(panel==0)bands.filterNotNull().maxOfOrNull{it.maxC} ?: 24.0 else hi ?: 1.0)+1
+    val commands=commandsInRange(events,series).filter{it.data.dispatchedAt!=null}
+    val missing=values.indices.count {values[it].gap && (it==0 || !values[it-1].gap)}
+    val summary=stringResource(R.string.chart_accessibility,localTime(series.from),localTime(series.to),label,number(lo),number(hi),unit,count,missing,commands.size)+
+        if(panel==0 && bands.any{it!=null})stringResource(R.string.chart_band_summary,number(bands.filterNotNull().minOf{it.minC}),number(bands.filterNotNull().maxOf{it.maxC}))else ""
+    val color=when(panel){0->MaterialTheme.colorScheme.primary;1->MaterialTheme.colorScheme.onSurfaceVariant;else->humidityColor()}
+    val grid=MaterialTheme.colorScheme.outlineVariant;val hatch=MaterialTheme.colorScheme.outline
+    val bandColor=MaterialTheme.colorScheme.primaryContainer;val commandColor=MaterialTheme.colorScheme.tertiary
+    if(!mini)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+        Text(label,style=MaterialTheme.typography.titleSmall)
+        Text(stringResource(if(week)R.string.chart_average else R.string.chart_value,number(if(week)average else values.lastOrNull{it.average!=null}?.average),unit),style=MaterialTheme.typography.titleSmall,color=color)
+    }
+    Row(Modifier.fillMaxWidth()) {
+        Canvas(Modifier.weight(1f).height(if(mini)92.dp else if(panel==0)145.dp else 95.dp).semantics{contentDescription=summary}
+            .pointerInput(points.size){detectTapGestures{selected=(it.x/size.width*points.size).toInt().coerceIn(points.indices)}}) {
+            val step=size.width/points.size;val height=size.height
+            fun y(value: Double)=height-((value-low)/(high-low)*height).toFloat()
+            fun x(i: Int)=(i+.5f)*step
+            for(i in 0..2)drawLine(grid,Offset(0f,height*i/2),Offset(size.width,height*i/2),1f)
+            if(panel==0)bands.forEachIndexed {i,band->if(band!=null)drawRect(bandColor,Offset(i*step,y(band.maxC)),Size(step,y(band.minC)-y(band.maxC)))}
+            values.forEachIndexed {i,v->
+                if(v.gap || v.average==null) {
+                    val left=i*step;val right=(i+1)*step
+                    drawRect(grid.copy(alpha=.2f),Offset(left,0f),Size(step,height))
+                    var start=-height
+                    while(start<step) {
+                        val y1=maxOf(0f,-start);val y2=minOf(height,step-start)
+                        if(y2>=y1)drawLine(hatch,Offset(left+start+y1,height-y1),Offset(left+start+y2,height-y2),1f)
+                        start+=6.dp.toPx()
+                    }
+                }
+                if(v.average!=null && !v.gap) {
+                    if(week && v.min!=null && v.max!=null)drawLine(color.copy(alpha=.24f),Offset(x(i),y(v.min)),Offset(x(i),y(v.max)),step.coerceAtLeast(1f))
+                    if(i>0 && !values[i-1].gap && values[i-1].average!=null)drawLine(color,Offset(x(i-1),y(values[i-1].average!!)),Offset(x(i),y(v.average)),2.dp.toPx(),pathEffect=if(panel==1)PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),4.dp.toPx()))else null)
+                    if(i==values.lastIndex)drawCircle(color,3.dp.toPx(),Offset(x(i),y(v.average)))
+                }
+            }
+            if(panel==0) {
+                val from=Instant.parse(series.from).toEpochMilli();val duration=(Instant.parse(series.to).toEpochMilli()-from).coerceAtLeast(1)
+                commands.forEach {event->
+                    val at=Instant.parse(event.data.dispatchedAt).toEpochMilli();val mx=(at-from).toFloat()/duration*size.width
+                    val index=((at-from).toDouble()/duration*points.size).toInt().coerceIn(points.indices)
+                    val my=values[index].average?.let{y(it)} ?: (height/2);val r=4.dp.toPx()
+                    drawPath(Path().apply{moveTo(mx,my-r);lineTo(mx+r,my);lineTo(mx,my+r);lineTo(mx-r,my);close()},commandColor)
+                }
+            }
+            if(selected in points.indices)drawLine(hatch,Offset(x(selected),0f),Offset(x(selected),height),1.dp.toPx())
+        }
+        Column(Modifier.padding(start=4.dp).height(if(mini)92.dp else if(panel==0)145.dp else 95.dp),verticalArrangement=Arrangement.SpaceBetween) {
+            listOf(high,(high+low)/2,low).forEach{Text(number(it),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        }
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+        listOf(series.from,points[points.size/2].at,series.to).forEach{Text(chartTime(it,week),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+    }
+    if(!mini) {
+        Text(stringResource(R.string.trends_7d_summary,number(average),number(lo),number(hi),unit,stringResource(if(panel==1)R.string.chart_estimated else R.string.chart_acquired),count),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(missing>0)Text(stringResource(R.string.chart_gaps,missing),style=MaterialTheme.typography.bodySmall)
+        if(selected in points.indices)Text(stringResource(R.string.trend_point,localTime(points[selected].at),number(values[selected].average),number(values[selected].min),number(values[selected].max),values[selected].count),style=MaterialTheme.typography.bodyMedium)
+    }
+}
+fun chartTime(value: String,week: Boolean=false): String = java.time.format.DateTimeFormatter.ofPattern(if(week)"M/d" else "H:mm",java.util.Locale.JAPAN).withZone(java.time.ZoneId.of("Asia/Tokyo")).format(Instant.parse(value))

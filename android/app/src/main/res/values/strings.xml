@@ -66,8 +66,6 @@
   <string name="permission_notifications">通知を許可</string>
   <string name="permission_granted">許可済み</string>
   <string name="permission_missing">未許可</string>
-  <string name="sleep_start">就寝（HH:mm）</string>
-  <string name="sleep_end">起床（HH:mm）</string>
   <string name="band_min">下限（℃）</string>
   <string name="band_max">上限（℃）</string>
   <string name="settings_pending_edit">編集中の値です。保存後にサーバーの反映を確認します。</string>
@@ -97,7 +95,6 @@
   <string name="diag_sensor">最終センサー取得</string>
   <string name="diag_weather">最終外気取得</string>
   <string name="diag_decision">最終判断</string>
-  <string name="diag_release">サーバーリリース</string>
   <string name="diag_revision">制御 revision</string>
   <string name="diag_provider">判断系統</string>
   <string name="diag_attempts">本日の試行回数</string>
@@ -124,20 +121,13 @@
   <string name="setup_step_generic">手順 %1$d / 5</string>
   <string name="feedback_saved">記録を保存しました</string>
   <string name="trend_current_band">現在の設定の許容帯を表示</string>
-  <string name="nav_home" formatted="false">ホーム</string>
   <string name="nav_trend" formatted="false">推移</string>
-  <string name="nav_history" formatted="false">履歴</string>
-  <string name="nav_settings" formatted="false">設定</string>
   <string name="banner_offline">オフラインです。%1$s 時点の内容を表示しています</string>
   <string name="action_retry" formatted="false">再試行</string>
   <string name="action_open_settings" formatted="false">設定を開く</string>
   <string name="action_cancel" formatted="false">キャンセル</string>
-  <string name="banner_sensor_stale">室温を%1$d分間取得できていません</string>
   <string name="banner_perm_location" formatted="false">位置情報が「常に許可」ではないため、在宅を確認できません</string>
-  <string name="banner_away_60" formatted="false">外出から1時間たちました</string>
-  <string name="banner_away_60_action" formatted="false">確認する</string>
   <string name="request_unconfirmed">反映を確認できません。%1$s 時点の状態を表示しています</string>
-  <string name="command_failed" formatted="false">送信できませんでした</string>
   <string name="command_outcome_unknown" formatted="false">指示が届いたか分かりません。再送はしていません</string>
   <string name="outdoor_estimate_label" formatted="false">予報モデルの推定</string>
   <string name="home_section_room" formatted="false">室内</string>
@@ -146,8 +136,6 @@
   <string name="home_section_ac" formatted="false">エアコン</string>
   <string name="home_humidity_label" formatted="false">湿度</string>
   <string name="home_outdoor_label" formatted="false">外気（予報モデルの推定）</string>
-  <string name="home_fetched">%1$d分前に取得 / 測定時刻は不明</string>
-  <string name="home_fetched_abs">%1$s に取得（%2$d分前）/ 測定時刻は不明</string>
   <string name="home_fetched_never" formatted="false">まだ取得していません</string>
   <string name="band_day">日中の許容帯 %1$s–%2$s℃</string>
   <string name="band_sleep">就寝の許容帯 %1$s–%2$s℃</string>
@@ -157,52 +145,32 @@
   <string name="band_state_undetermined" formatted="false">判定できません</string>
   <string name="auto_on" formatted="false">有効</string>
   <string name="auto_on_sleep" formatted="false">有効（就寝）</string>
-  <string name="auto_next_decision">次の定時判断 %1$s ごろ</string>
   <string name="auto_hold_stale" formatted="false">見送り中</string>
-  <string name="auto_hold_stale_sub" formatted="false">室温が古いため、新しい自動の指示を止めています</string>
   <string name="auto_paused">一時停止中（%1$s まで）</string>
   <string name="auto_paused_sub" formatted="false">自動の指示を止めています。エアコンの電源は変えていません。</string>
   <string name="auto_paused_indefinite" formatted="false">一時停止中（再開するまで）</string>
   <string name="auto_away" formatted="false">外出中は行いません</string>
-  <string name="auto_away_sub" formatted="false">在宅を確認すると再開します</string>
   <string name="auto_blocked_permission" formatted="false">停止中（権限不足）</string>
-  <string name="auto_blocked_permission_sub" formatted="false">在宅を確認できるまで自動の指示を行いません</string>
   <string name="auto_monitor" formatted="false">観測のみ</string>
-  <string name="auto_monitor_sub" formatted="false">エアコンには指示しません</string>
   <string name="auto_shadow" formatted="false">模擬</string>
-  <string name="auto_shadow_sub" formatted="false">判断を記録しますが、エアコンには指示しません</string>
   <string name="home_state_as_of">%1$s（%2$s 時点）</string>
   <string name="home_state_unconfirmed" formatted="false">現在の状態は確認できません</string>
-  <string name="presence_home_confirmed">在宅を確認 %1$s（%2$s）</string>
-  <string name="presence_source_geofence" formatted="false">位置情報</string>
   <string name="presence_source_location" formatted="false">位置情報</string>
   <string name="presence_source_manual" formatted="false">手動</string>
   <string name="presence_permit_until">自動操作の許可は %1$s まで</string>
   <string name="presence_permit_none" formatted="false">自動操作の許可なし</string>
   <string name="presence_permit_paused" formatted="false">一時停止中のため自動操作は行いません</string>
   <string name="presence_sleep_lease">就寝中の自動調整は %1$s まで有効</string>
-  <string name="presence_last_home">最後の在宅確認 %1$s（%2$s）</string>
-  <string name="presence_away_detected">外出を検知 %1$s（%2$s）</string>
-  <string name="presence_leaving">外出の可能性があります（%1$s）。自動操作は止めています。</string>
-  <string name="presence_unknown" formatted="false">在宅: 不明</string>
-  <string name="presence_checking" formatted="false">在宅: 確認中</string>
-  <string name="home_last_command">最後の指示: %1$s</string>
   <string name="home_last_command_none" formatted="false">最後の指示: なし</string>
-  <string name="home_last_command_none_sub" formatted="false">このアプリからの指示はまだありません</string>
   <string name="command_heat">暖房%1$s℃</string>
   <string name="command_cool">冷房%1$s℃</string>
   <string name="command_off" formatted="false">停止</string>
-  <string name="home_last_command_meta">%1$s %2$s / %3$s</string>
-  <string name="origin_auto" formatted="false">自動</string>
-  <string name="origin_manual" formatted="false">手動</string>
   <string name="result_accepted" formatted="false">送信受付</string>
   <string name="result_unknown" formatted="false">結果不明</string>
   <string name="result_failed" formatted="false">送信失敗</string>
   <string name="result_cancelled" formatted="false">取消</string>
-  <string name="home_no_off_since" formatted="false">その後の停止指示なし</string>
   <string name="home_power_unknown" formatted="false">運転状態: 未確認</string>
   <string name="home_estimate_likely_on" formatted="false">推定: 運転している可能性（指示と室温の変化から）</string>
-  <string name="home_estimate_likely_on_away" formatted="false">推定: 運転が続いている可能性（外出後の室温傾向から）</string>
   <string name="home_estimate_likely_off" formatted="false">推定: 止まっている可能性（室温の変化から）</string>
   <string name="home_estimate_none" formatted="false">推定できません</string>
   <string name="home_action_off" formatted="false">停止指示を送る</string>
@@ -218,7 +186,6 @@
   <string name="pause_1h" formatted="false">1時間</string>
   <string name="pause_until_morning" formatted="false">明日の朝まで</string>
   <string name="pause_until_resume" formatted="false">再開するまで</string>
-  <string name="pause_confirm" formatted="false">一時停止する</string>
   <string name="trend_range_6h" formatted="false">6時間</string>
   <string name="trend_range_24h" formatted="false">24時間</string>
   <string name="trend_range_7d" formatted="false">7日</string>
@@ -228,201 +195,85 @@
   <string name="trend_indoor_note" formatted="false">取得値（測定時刻は不明）</string>
   <string name="trend_indoor_note_7d" formatted="false">1時間ごとの平均と最小〜最大</string>
   <string name="trend_humidity_ref" formatted="false">参考帯 35–65%（点線）</string>
-  <string name="trend_legend_set" formatted="false">設定の指示</string>
-  <string name="trend_legend_off" formatted="false">停止の指示</string>
-  <string name="trend_legend_manual" formatted="false">手動</string>
-  <string name="trend_legend_unknown" formatted="false">結果不明</string>
-  <string name="trend_legend_band" formatted="false">許容帯</string>
   <string name="trend_gap" formatted="false">欠測</string>
-  <string name="trend_stat_out_of_band" formatted="false">許容帯の外だった時間（在宅中）</string>
-  <string name="trend_stat_commands" formatted="false">このアプリからの指示</string>
-  <string name="trend_stat_commands_value">%1$d回（うち手動 %2$d / 結果不明 %3$d）</string>
-  <string name="trend_stat_away" formatted="false">外出</string>
-  <string name="trend_stat_away_value">%1$s–%2$s（自動の指示なし）</string>
-  <string name="trend_stat_count" formatted="false">取得件数</string>
-  <string name="trend_stat_minmax" formatted="false">室温の最小〜最大</string>
   <string name="trend_cache_at">キャッシュ: %1$s に更新</string>
   <string name="trend_empty" formatted="false">この期間のデータはまだありません</string>
-  <string name="trend_load_failed" formatted="false">読み込めませんでした</string>
   <string name="history_filter_all" formatted="false">すべて</string>
   <string name="history_filter_command" formatted="false">指示</string>
   <string name="history_filter_hold" formatted="false">見送り</string>
   <string name="history_filter_notification" formatted="false">通知</string>
-  <string name="history_set">%1$s を指示</string>
-  <string name="history_off" formatted="false">停止を指示</string>
-  <string name="history_hold" formatted="false">変更なし</string>
-  <string name="history_suffix_manual" formatted="false">（手動）</string>
-  <string name="history_suffix_cancelled" formatted="false">（取消）</string>
-  <string name="tag_accepted" formatted="false">送信受付</string>
-  <string name="tag_outcome_unknown" formatted="false">結果不明</string>
-  <string name="tag_failed" formatted="false">送信失敗</string>
-  <string name="tag_hold" formatted="false">見送り</string>
-  <string name="tag_cancelled" formatted="false">取消</string>
-  <string name="tag_shadow" formatted="false">模擬</string>
-  <string name="tag_notified" formatted="false">通知</string>
-  <string name="tag_undelivered" formatted="false">表示未確認</string>
   <string name="history_unknown_body" formatted="false">応答がなく、エアコンに届いたか分かりません。再送はしていません</string>
-  <string name="history_unknown_detail" formatted="false">SwitchBot からの応答が時間内に届きませんでした。指示がエアコンに届いたかどうかは分かりません。</string>
-  <string name="history_unknown_followup">同じ指示の再送はしていません。%1$s に、新しい室温をもとに別の指示として%2$sを送りました。</string>
   <string name="history_detail_result" formatted="false">送信の結果</string>
-  <string name="history_detail_reason" formatted="false">判断の理由</string>
   <string name="history_detail_context" formatted="false">判断時の状況</string>
   <string name="history_detail_diag_link" formatted="false">診断で詳細を見る</string>
   <string name="history_notif_undelivered" formatted="false">送信は受け付けられましたが、端末での表示を確認できていません</string>
-  <string name="history_empty" formatted="false">まだ履歴がありません</string>
-  <string name="history_load_failed" formatted="false">読み込めませんでした</string>
-  <string name="reason_set_below_lower">室温 %1$s℃ が下限 %2$s℃ を5分以上下回った</string>
-  <string name="reason_set_above_upper">室温 %1$s℃ が上限 %2$s℃ を5分以上上回った</string>
-  <string name="reason_off_overshoot">室温 %1$s℃ が許容帯を超えたため停止を指示</string>
-  <string name="reason_hold_in_band">室温 %1$s℃ は%2$sの中</string>
-  <string name="reason_hold_await_observation" formatted="false">前の指示の結果が不明なため、室温の変化を待っています</string>
-  <string name="reason_hold_sensor_stale" formatted="false">室温を取得できなかったため判断を見送り</string>
-  <string name="reason_hold_cooldown" formatted="false">前の指示から時間がたっていないため見送り</string>
-  <string name="reason_hold_not_home" formatted="false">在宅を確認できないため見送り</string>
-  <string name="reason_hold_paused" formatted="false">自動調整を一時停止中のため見送り</string>
-  <string name="reason_cancel_presence_changed" formatted="false">送信前に外出を検知したため取り消し</string>
-  <string name="reason_manual_rejected" formatted="false">SwitchBot が要求を拒否しました。もう一度お試しください</string>
-  <string name="reason_away_60_last_on">最後の指示が%1$sで、その後の停止指示なし</string>
-  <string name="reason_away_60_unknown" formatted="false">運転状態が分からないため確認をお願いしました</string>
-  <string name="reason_sensor_unavailable" formatted="false">30分以上取得に失敗。自動の指示を止めました</string>
-  <string name="reason_push_reregistered" formatted="false">アプリの再インストールを検知</string>
-  <string name="notif_away_title" formatted="false">外出から1時間です</string>
-  <string name="notif_away_last_on">エアコンを消し忘れている可能性があります。最後の指示は%1$s（%2$s）で、その後の停止指示はありません。運転状態は未確認です。</string>
-  <string name="notif_away_trend_hint" formatted="false">エアコンが動いたままの可能性があります。外出後の室温傾向からの推定で、運転状態は未確認です。</string>
   <string name="notif_away_unknown" formatted="false">空調の消し忘れをご確認ください。このアプリでは運転状態を確認できません。</string>
-  <string name="notif_away_action" formatted="false">詳細を開く</string>
   <string name="away_title" formatted="false">外出の確認</string>
   <string name="away_still_away">%1$s 時点でも帰宅は確認されていません</string>
   <string name="away_returned">%1$s に在宅を確認しました</string>
-  <string name="away_unknown_body" formatted="false">このアプリからの指示がないため、運転状態は分かりません</string>
   <string name="away_no_auto_off" formatted="false">このアプリが自動でエアコンを止めることはありません。</string>
   <string name="away_action_off" formatted="false">停止指示を送る</string>
   <string name="away_action_dismiss" formatted="false">何もしない</string>
-  <string name="away_action_home" formatted="false">ホームへ</string>
-  <string name="away_sent">停止指示を送りました（%1$s 送信受付）。実際に止まったかは確認できません。</string>
-  <string name="away_sent_followup" formatted="false">室温が変わり始めるかは、しばらくしてから推移で確認できます</string>
   <string name="settings_group_hvac" formatted="false">空調</string>
   <string name="settings_group_auto" formatted="false">自動調整</string>
-  <string name="settings_group_notif" formatted="false">通知</string>
   <string name="settings_group_presence" formatted="false">在宅の判定</string>
   <string name="settings_group_connection" formatted="false">接続</string>
   <string name="settings_group_data" formatted="false">データ</string>
   <string name="settings_group_about" formatted="false">このアプリ</string>
-  <string name="settings_season" formatted="false">季節</string>
-  <string name="season_heat" formatted="false">暖房</string>
-  <string name="season_cool" formatted="false">冷房</string>
   <string name="settings_band_day" formatted="false">日中の許容帯</string>
   <string name="settings_band_sleep" formatted="false">就寝の許容帯</string>
   <string name="settings_sleep_time" formatted="false">就寝時間</string>
   <string name="settings_sleep_lease" formatted="false">就寝中の位置更新の遅れを許容</string>
-  <string name="settings_sleep_lease_sub" formatted="false">在宅を確認できた夜だけ、起床予定の1時間後まで自動調整を続けます</string>
-  <string name="settings_mode" formatted="false">動作</string>
   <string name="mode_monitor" formatted="false">観測のみ</string>
   <string name="mode_shadow" formatted="false">模擬（指示は送らない）</string>
   <string name="mode_auto" formatted="false">自動</string>
-  <string name="settings_pause" formatted="false">一時停止</string>
-  <string name="settings_pause_none" formatted="false">なし</string>
-  <string name="settings_notif_away" formatted="false">外出1時間の確認</string>
   <string name="settings_notif_unknown" formatted="false">運転状態が分からないときも通知</string>
   <string name="settings_notif_test" formatted="false">テスト通知を送る</string>
   <string name="settings_home_location" formatted="false">自宅の位置</string>
-  <string name="settings_home_location_sub" formatted="false">座標はこの端末にだけ保存</string>
-  <string name="settings_radius" formatted="false">判定の半径</string>
-  <string name="settings_perm_location" formatted="false">位置情報の権限</string>
-  <string name="settings_perm_notif" formatted="false">通知の権限</string>
   <string name="perm_always" formatted="false">常に許可</string>
-  <string name="perm_granted" formatted="false">許可</string>
   <string name="perm_not_granted" formatted="false">未許可</string>
-  <string name="settings_endpoint" formatted="false">接続先</string>
   <string name="settings_token_reset" formatted="false">アクセストークンを再設定</string>
   <string name="settings_diag" formatted="false">診断</string>
-  <string name="settings_diag_sub" formatted="false">接続・判断経路・通知の状態</string>
   <string name="settings_morning" formatted="false">朝の記録</string>
-  <string name="settings_export" formatted="false">履歴を書き出す</string>
   <string name="settings_license" formatted="false">ライセンス</string>
-  <string name="settings_version" formatted="false">バージョン</string>
-  <string name="settings_offline_note" formatted="false">オフラインのため変更できません</string>
-  <string name="settings_save_failed" formatted="false">保存できませんでした</string>
   <string name="morning_question" formatted="false">昨夜の寝室はどうでしたか</string>
   <string name="morning_hot" formatted="false">暑かった</string>
   <string name="morning_ok" formatted="false">快適だった</string>
   <string name="morning_cold" formatted="false">寒かった</string>
   <string name="morning_summary_title" formatted="false">昨夜の記録</string>
-  <string name="morning_stat_out_of_band">就寝の許容帯 %1$s–%2$s℃ の外だった時間</string>
   <string name="morning_optional_note" formatted="false">記録しなくても自動調整はそのまま動きます。</string>
   <string name="morning_skip" formatted="false">記録しない</string>
   <string name="morning_save" formatted="false">記録する</string>
   <string name="morning_no_data" formatted="false">昨夜のデータがありません</string>
   <string name="morning_saved_local" formatted="false">端末に保存しました。接続できたときに送ります</string>
-  <string name="morning_save_failed" formatted="false">保存できませんでした</string>
   <string name="diag_group_server" formatted="false">サーバー</string>
   <string name="diag_group_sensor" formatted="false">センサー・外気</string>
   <string name="diag_group_decision" formatted="false">判断</string>
   <string name="diag_group_presence" formatted="false">在宅・lease</string>
   <string name="diag_group_push" formatted="false">通知</string>
-  <string name="diag_copy" formatted="false">診断情報をコピー</string>
   <string name="diag_recheck" formatted="false">接続を再確認</string>
   <string name="diag_as_of">%1$s 時点</string>
-  <string name="diag_unknown" formatted="false">不明</string>
-  <string name="diag_fetch_failed" formatted="false">取得できませんでした</string>
   <string name="diag_token_invalid" formatted="false">アクセストークンが無効です。設定から再設定してください</string>
-  <string name="setup_step">手順 %1$d / 5</string>
   <string name="setup_1_title" formatted="false">サーバーに接続</string>
   <string name="setup_2_title" formatted="false">自宅の位置</string>
   <string name="setup_3_title" formatted="false">権限と通知</string>
-  <string name="setup_4_title" formatted="false">季節と温度</string>
   <string name="setup_5_title" formatted="false">就寝中の自動調整</string>
   <string name="setup_url_label" formatted="false">接続先 URL</string>
   <string name="setup_token_label" formatted="false">アクセストークン</string>
-  <string name="setup_paste" formatted="false">貼り付け</string>
   <string name="setup_check" formatted="false">接続を確認</string>
-  <string name="setup_check_server" formatted="false">サーバー</string>
-  <string name="setup_check_token" formatted="false">アクセストークン</string>
-  <string name="setup_check_sensor" formatted="false">温湿度センサー</string>
-  <string name="setup_check_ac" formatted="false">エアコンの操作経路</string>
   <string name="setup_check_ok_server" formatted="false">接続できました</string>
-  <string name="setup_check_ok_token" formatted="false">有効</string>
-  <string name="setup_check_ok_ac" formatted="false">経路を確認</string>
-  <string name="setup_check_pending" formatted="false">未確認</string>
   <string name="setup_check_note" formatted="false">確認ではエアコンに指示を送りません。トークンはこの端末の保護された領域に保存します。</string>
-  <string name="setup_token_invalid" formatted="false">無効です</string>
-  <string name="setup_token_invalid_hint" formatted="false">トークンが正しいか確認して、もう一度貼り付けてください。</string>
-  <string name="setup_server_unreachable" formatted="false">接続できません</string>
-  <string name="setup_offline" formatted="false">オフラインです。通信がつながってからもう一度お試しください</string>
-  <string name="setup_use_current_location" formatted="false">現在地を自宅にする</string>
-  <string name="setup_inner" formatted="false">在宅とみなす範囲</string>
   <string name="setup_inner_sub" formatted="false">ここに5分とどまると在宅</string>
-  <string name="setup_outer" formatted="false">外出とみなす範囲</string>
   <string name="setup_outer_sub" formatted="false">ここを出ると自動の指示を止めます</string>
   <string name="setup_location_privacy" formatted="false">自宅の座標はこの端末にだけ保存します。サーバーには在宅・外出の判定結果だけを送り、移動の記録は送りません。</string>
-  <string name="setup_perm_fine" formatted="false">位置情報（正確な位置）</string>
-  <string name="setup_perm_bg" formatted="false">位置情報を「常に許可」</string>
-  <string name="setup_perm_notif" formatted="false">通知</string>
   <string name="setup_perm_bg_missing" formatted="false">未設定。アプリを閉じている間は在宅・外出を判定できません</string>
   <string name="setup_perm_notif_missing" formatted="false">未許可。外出1時間の確認通知を受け取れません</string>
   <string name="setup_perm_continue_note" formatted="false">「常に許可」がなくても先へ進めますが、自動調整は在宅を確認できるまで動きません。</string>
-  <string name="setup_notif_test_title" formatted="false">通知テスト</string>
-  <string name="setup_notif_test_body" formatted="false">外出1時間の確認が届くことを確かめます。</string>
   <string name="setup_notif_test_send" formatted="false">テスト通知を送る</string>
-  <string name="setup_notif_test_received">%1$s にこの端末へ届きました</string>
-  <string name="setup_notif_test_not_received" formatted="false">届きませんでした。通知の設定を確認してください</string>
-  <string name="setup_season_note" formatted="false">季節（自動では切り替わりません）</string>
-  <string name="setup_bedtime" formatted="false">就寝</string>
-  <string name="setup_wake" formatted="false">起床</string>
-  <string name="setup_initial_note" formatted="false">はじめの値は仮の設定です。朝の記録や推移を見ながら、設定でいつでも変えられます。</string>
   <string name="setup_lease_why" formatted="false">就寝中はスマートフォンが省電力になり、在宅の確認が遅れます。オフのままだと、夜中に自動調整が止まることがあります。</string>
-  <string name="setup_lease_on_title" formatted="false">オンにすると</string>
-  <string name="setup_lease_on_body">就寝時間の前後に在宅を確認できた夜だけ、起床予定の1時間後（%1$s）まで自動調整を続けます。毎晩の操作は不要です。</string>
-  <string name="setup_lease_end_title" formatted="false">すぐに終了する場合</string>
-  <string name="setup_lease_end_body" formatted="false">外出を検知したとき、位置情報の権限がなくなったとき、自動調整を一時停止したとき。</string>
-  <string name="setup_lease_limit_title" formatted="false">検知できない場合</string>
-  <string name="setup_lease_limit_body" formatted="false">スマートフォンを置いたまま外出したときや、通信できないまま外出したときは、在宅のままとして扱われます。</string>
-  <string name="setup_recommended" formatted="false">推奨</string>
-  <string name="setup_initial_mode" formatted="false">はじめの動作</string>
   <string name="setup_initial_mode_sub" formatted="false">データを集めるだけで、エアコンには指示しません。設定で「自動」に変えられます</string>
   <string name="setup_back" formatted="false">戻る</string>
   <string name="setup_next" formatted="false">次へ</string>
-  <string name="setup_finish" formatted="false">設定を完了</string>
   <string name="presence_last_observation">最後の在宅・外出の観測: %1$s（%2$s）</string>
   <string name="presence_sync_title">在宅の観測を送信</string>
   <string name="presence_sync_body">送信待ちの記録を同期しています</string>
@@ -435,4 +286,225 @@
   <string name="diag_permission_until">自動操作の許可期限</string>
   <string name="diag_sensor_quality">センサーの時刻品質</string>
   <string name="reason_code">判断の理由コード</string>
+  <string name="common_loading" formatted="false">最新の状態を確認しています</string>
+  <string name="common_offline_banner">オフライン・保存データの最終更新 %1$s</string>
+  <string name="common_offline_send_blocked" formatted="false">通信できないため送信できませんでした。復帰後に最新状態を確認してやり直してください。</string>
+  <string name="common_empty_cache" formatted="false">保存されたデータがありません。</string>
+  <string name="common_retry_fetch" formatted="false">再取得する</string>
+  <string name="common_error_fetch" formatted="false">最新の状態を取得できませんでした。以前の画面で操作せず再取得してください。</string>
+  <string name="common_outcome_unknown" formatted="false">反映結果を確認できません。同じ指示は再送せず最新状態を照会してください。</string>
+  <string name="common_check_result" formatted="false">結果を照会する</string>
+  <string name="common_request_expired" formatted="false">操作の有効期限が切れました。最新状態を確認してやり直してください。</string>
+  <string name="common_permission_open_settings" formatted="false">端末の権限設定を開く</string>
+  <string name="onboarding_step_progress">手順 %1$d / 6</string>
+  <string name="onboarding_connect_title" formatted="false">サーバーに接続</string>
+  <string name="onboarding_connect_failed" formatted="false">接続を確認できませんでした。入力内容と通信状況を確認してください。</string>
+  <string name="onboarding_token_invalid" formatted="false">この端末のトークンを再設定してください。</string>
+  <string name="onboarding_location_title" formatted="false">自宅の位置を登録</string>
+  <string name="onboarding_location_approx_only" formatted="false">おおよその位置のみ許可されています。在宅判定を使うには正確な位置が必要です。</string>
+  <string name="onboarding_bg_notify_title" formatted="false">外出時の確認</string>
+  <string name="onboarding_notify_test_sent" formatted="false">テスト通知の送信を受け付けました。端末に届くか確認してください。</string>
+  <string name="onboarding_notify_denied" formatted="false">通知が許可されていません。外出時の確認通知は届きませんが、観測とグラフは使えます。</string>
+  <string name="onboarding_schedule_title" formatted="false">快適に過ごせる温度</string>
+  <string name="onboarding_sleep_continue_title" formatted="false">就寝中の位置更新の遅れを許容</string>
+  <string name="onboarding_sleep_continue_note" formatted="false">就寝開始時または就寝中の報告で、30分以内の在宅確認と権限・送信の正常が最初に揃うと、起床予定の60分後まで（最長12時間）自動調整を続けます。外出・離脱・在宅不明・権限喪失・一時停止で即終了します。</string>
+  <string name="onboarding_sleep_continue_limit" formatted="false">無通信での外出や、端末を自宅に置いたままの外出は検知できません。</string>
+  <string name="onboarding_sleep_continue_enable" formatted="false">遅れを許容する</string>
+  <string name="onboarding_sleep_continue_disable" formatted="false">延長しない</string>
+  <string name="onboarding_mode_select_title" formatted="false">調整モードを選択</string>
+  <string name="onboarding_mode_confirm" formatted="false">まずは観測のみで始められます。あとから設定で変更できます。</string>
+  <string name="home_fetch_meta">%1$s前に取得 / 測定時刻は不明</string>
+  <string name="home_outdoor_meta">外気（推定） %1$s℃</string>
+  <string name="home_sensor_value_unacquired" formatted="false">--</string>
+  <string name="home_sensor_stale_title" formatted="false">温湿度の取得が途切れています</string>
+  <string name="home_sensor_stale_meta">%1$sに取得した値です。</string>
+  <string name="home_auto_hold_sensor_title" formatted="false">自動調整を保留中</string>
+  <string name="home_auto_hold_sensor_note" formatted="false">温湿度を取得できるまで指示を見送ります。</string>
+  <string name="home_outdoor_unknown" formatted="false">外気 不明</string>
+  <string name="home_comfort_band">快適帯 %1$s–%2$s℃</string>
+  <string name="home_morning_log_cta" formatted="false">朝の記録</string>
+  <string name="home_presence_observed">%1$sに端末の位置で在宅を確認</string>
+  <string name="home_presence_home_normal">自動調整は%1$sまで有効</string>
+  <string name="home_presence_sleep_active">就寝中の自動調整は%1$sまで有効</string>
+  <string name="home_last_presence_evidence">最後の在宅確認 %1$s</string>
+  <string name="home_sleep_now_action" formatted="false">今から寝る</string>
+  <string name="home_presence_leaving" formatted="false">外出を検出したため、新しい自動調整を止めています。</string>
+  <string name="home_presence_leaving_or_away" formatted="false">外出中のため自動調整なし</string>
+  <string name="home_presence_unknown" formatted="false">在宅を確認できないため、新しい自動調整を止めています。</string>
+  <string name="home_presence_background_blocked" formatted="false">位置権限が不足しているため、在宅判定と自動調整を止めています。</string>
+  <string name="home_presence_permission_blocked" formatted="false">正確な位置情報の許可が必要です。</string>
+  <string name="home_auto_paused" formatted="false">自動調整を一時停止中</string>
+  <string name="home_auto_paused_note" formatted="false">再開するまで自動で指示を送りません。</string>
+  <string name="home_auto_pause_power_note" formatted="false">一時停止ではエアコンの電源は切れません。</string>
+  <string name="home_mode_monitor" formatted="false">観測のみ</string>
+  <string name="home_mode_monitor_note" formatted="false">温湿度を記録し、自動で指示は送りません。</string>
+  <string name="home_mode_shadow" formatted="false">模擬運転</string>
+  <string name="home_mode_shadow_note" formatted="false">判断だけを記録し、自動で指示は送りません。</string>
+  <string name="home_auto_pause_send_failed" formatted="false">一時停止の要求を送信できませんでした。</string>
+  <string name="home_auto_pause_unconfirmed" formatted="false">反映結果を確認できません。</string>
+  <string name="home_last_known_auto_enabled" formatted="false">最終確認時の自動調整は有効</string>
+  <string name="home_current_settings_unconfirmed" formatted="false">現在の設定を確認できません。</string>
+  <string name="home_last_command">最後の指示: %1$s</string>
+  <string name="home_last_command_empty" formatted="false">最後の指示: なし</string>
+  <string name="home_running_state_unknown" formatted="false">運転状態: 未確認</string>
+  <string name="home_running_state_estimate">温度変化からの補助推定（未確定）: %1$s</string>
+  <string name="home_action_pause_auto" formatted="false">自動調整を一時停止</string>
+  <string name="home_action_resume_auto" formatted="false">自動調整を再開</string>
+  <string name="home_action_manual_off" formatted="false">停止指示（OFF）</string>
+  <string name="home_manual_off_note" formatted="false">停止指示を送っても、自動調整が有効な場合は後で再開することがあります。</string>
+  <string name="home_manual_on_home_required" formatted="false">運転開始や設定変更は、在宅を確認できているときだけ操作できます。</string>
+  <string name="home_command_outcome_unknown" formatted="false">操作の結果を確認できません。再送せず履歴と最新状態を照会してください。</string>
+  <string name="trends_range_6h" formatted="false">6時間</string>
+  <string name="trends_range_24h" formatted="false">24時間</string>
+  <string name="trends_range_7d" formatted="false">7日</string>
+  <string name="trends_panel_temp" formatted="false">室温</string>
+  <string name="trends_panel_outdoor" formatted="false">外気温（モデル推定）</string>
+  <string name="trends_panel_humidity" formatted="false">湿度</string>
+  <string name="trends_legend_command" formatted="false">ひし形は送信した指示、斜線と切れ目は欠測</string>
+  <string name="trends_7d_summary">平均 %1$s%4$s / 最小 %2$s%4$s〜最大 %3$s%4$s / %5$s %6$d件</string>
+  <string name="trends_empty" formatted="false">この期間の観測データはまだありません。取得が始まると表示されます。</string>
+  <string name="trends_missing_gap_note" formatted="false">欠測区間があります。取得できなかった時間帯は線を切っています。</string>
+  <string name="history_tab_decisions" formatted="false">判断</string>
+  <string name="history_tab_commands" formatted="false">指示</string>
+  <string name="history_tab_notifications" formatted="false">通知</string>
+  <string name="history_reason_row">%1$s（コード %2$s）</string>
+  <string name="history_command_prepared" formatted="false">送信準備中</string>
+  <string name="history_command_issuing" formatted="false">送信中</string>
+  <string name="history_command_cancelled" formatted="false">送信を取り消しました</string>
+  <string name="history_command_rejected" formatted="false">指示は受け付けられませんでした</string>
+  <string name="history_command_accepted" formatted="false">送信を受け付けました</string>
+  <string name="history_command_outcome_unknown" formatted="false">停止指示の送信結果が不明</string>
+  <string name="history_notify_delivered_unknown" formatted="false">通知の送信を受け付けました（端末での表示は未確認）</string>
+  <string name="history_notify_shown_confirmed" formatted="false">端末での表示確認を記録</string>
+  <string name="history_empty">%1$sの履歴はまだありません。</string>
+  <string name="settings_section_climate" formatted="false">空調</string>
+  <string name="settings_section_presence" formatted="false">在宅と通知</string>
+  <string name="settings_remind_unknown_toggle" formatted="false">状態不明でも確認を通知</string>
+  <string name="settings_remind_unknown_note" formatted="false">外出から1時間後に確認を通知</string>
+  <string name="settings_conflict" formatted="false">設定が更新されています。最新の設定を確認してください。</string>
+  <string name="settings_save_pending" formatted="false">サーバーへの反映を確認しています</string>
+  <string name="settings_save_offline_blocked" formatted="false">通信できないため設定を変更できません。最後に確認した設定を表示しています。</string>
+  <string name="settings_section_diagnostics" formatted="false">接続診断</string>
+  <string name="settings_export_licenses" formatted="false">データと接続</string>
+  <string name="morning_log_title" formatted="false">昨夜の体感はどうでしたか</string>
+  <string name="morning_log_hot" formatted="false">暑かった</string>
+  <string name="morning_log_comfortable" formatted="false">快適</string>
+  <string name="morning_log_cold" formatted="false">寒かった</string>
+  <string name="morning_log_skip_note" formatted="false">記録せずに閉じる</string>
+  <string name="morning_log_saving" formatted="false">記録を送信しています</string>
+  <string name="morning_log_save_failed" formatted="false">記録を保存できませんでした。時間をおいてお試しください。</string>
+  <string name="diag_contact_vs_presence">最終通信 %1$s / 最後の在宅確認 %2$s</string>
+  <string name="diag_sleep_lease">就寝 lease: %1$s（期限 %2$s）</string>
+  <string name="diag_provider_tokens">推論プロバイダー %1$s / 消費トークン %2$s</string>
+  <string name="diag_location_outbox">位置権限 %1$s / 送信待ち %2$d件</string>
+  <string name="diag_local_sql_sync">ローカル SQL %1$s / 端末同期 %2$s</string>
+  <string name="diag_notify_permission">通知先 %1$s / 通知権限 %2$s</string>
+  <string name="diag_today_decisions_calls">本日の判断 %1$d件 / 呼出 %2$d回（試行 %3$d回）</string>
+  <string name="diag_today_tokens">本日のトークン: 入力 %1$s / 出力 %2$s</string>
+  <string name="diag_release">リリース %1$s</string>
+  <string name="diag_sync_now" formatted="false">未送信の在宅記録を再同期する</string>
+  <string name="diag_empty" formatted="false">診断ログはまだ記録されていません。</string>
+  <string name="away_notify_last_on" formatted="false">エアコンを消し忘れている可能性があります。</string>
+  <string name="away_notify_temp_hint" formatted="false">外出から1時間です。室温の推移から運転継続の可能性がありますが確定ではありません。</string>
+  <string name="away_notify_unknown_remind" formatted="false">外出から1時間です。空調の消し忘れをご確認ください。</string>
+  <string name="away_detail_summary">%1$sに離脱を検出し、%2$s時点で外出が続いています。</string>
+  <string name="away_detail_already_home" formatted="false">すでに帰宅を確認しています。古い通知のまま停止せず、現在の状態を確認してください。</string>
+  <string name="away_detail_past_episode" formatted="false">以前の外出についての通知です。</string>
+  <string name="away_detail_status_unknown" formatted="false">最新の在宅状態を確認できません。再取得してから停止するか判断してください。</string>
+  <string name="away_detail_action_send_off" formatted="false">停止指示を送る</string>
+  <string name="away_detail_off_accepted" formatted="false">停止指示を受け付けました（運転状態: 未確認）</string>
+  <string name="away_detail_outcome_unknown" formatted="false">停止指示の結果を確認できません</string>
+  <string name="away_detail_outcome_unknown_detail">%1$sの停止指示に応答がありません。同じ指示は再送しません。</string>
+  <string name="away_detail_offline_blocked" formatted="false">通信できないため停止指示を送れません。復帰後に最新状態を確認してください。</string>
+  <string name="nav_home" formatted="false">ホーム</string>
+  <string name="nav_trends" formatted="false">推移</string>
+  <string name="nav_history" formatted="false">履歴</string>
+  <string name="nav_settings" formatted="false">設定</string>
+  <string name="common_back" formatted="false">戻る</string>
+  <string name="common_next" formatted="false">次へ</string>
+  <string name="common_close" formatted="false">閉じる</string>
+  <string name="onboarding_url" formatted="false">接続先 URL</string>
+  <string name="onboarding_token" formatted="false">個人用トークン</string>
+  <string name="onboarding_connect_action" formatted="false">接続を確認</string>
+  <string name="onboarding_connect_ok" formatted="false">サーバーへの接続を確認しました。</string>
+  <string name="onboarding_home_here" formatted="false">現在地を自宅に設定</string>
+  <string name="onboarding_region" formatted="false">気象データの地域</string>
+  <string name="onboarding_region_note" formatted="false">外気温と予報の取得のため、選んだ地域の概略位置をサーバー経由で Open-Meteo に送信します。</string>
+  <string name="onboarding_location_skip" formatted="false">位置の登録はあとで</string>
+  <string name="onboarding_background" formatted="false">バックグラウンドの位置情報</string>
+  <string name="onboarding_enable_notifications" formatted="false">通知を許可</string>
+  <string name="onboarding_test_notifications" formatted="false">テスト通知を送る</string>
+  <string name="onboarding_permissions_skip" formatted="false">許可はあとで</string>
+  <string name="season_heat" formatted="false">暖房</string>
+  <string name="season_cool" formatted="false">冷房</string>
+  <string name="period_day" formatted="false">日中</string>
+  <string name="period_sleep" formatted="false">就寝中</string>
+  <string name="sleep_start" formatted="false">就寝</string>
+  <string name="sleep_end" formatted="false">起床</string>
+  <string name="onboarding_done" formatted="false">ホームを開く</string>
+  <string name="home_indoor" formatted="false">室温</string>
+  <string name="home_humidity" formatted="false">湿度</string>
+  <string name="home_trends" formatted="false">6時間の推移</string>
+  <string name="home_away_expired" formatted="false">自動調整の許可は失効しました</string>
+  <string name="home_away_off_note" formatted="false">外出中も手動で停止指示を送れます。</string>
+  <string name="home_location_settings" formatted="false">位置情報の設定を確認</string>
+  <string name="home_mode_auto" formatted="false">自動調整</string>
+  <string name="home_mode_switch" formatted="false">調整モードを変更</string>
+  <string name="trends_min_max" formatted="false">最小〜最大</string>
+  <string name="history_hold" formatted="false">指示を見送り</string>
+  <string name="history_hold_away" formatted="false">外出中のため見送り</string>
+  <string name="history_result" formatted="false">送信結果を見る</string>
+  <string name="settings_mode" formatted="false">調整モード</string>
+  <string name="settings_season" formatted="false">季節と快適帯</string>
+  <string name="settings_night" formatted="false">就寝時間と快適帯</string>
+  <string name="settings_radius" formatted="false">在宅判定の半径</string>
+  <string name="settings_sleep_extension" formatted="false">就寝中の位置更新の遅れを許容</string>
+  <string name="settings_test" formatted="false">権限と通知テスト</string>
+  <string name="settings_export" formatted="false">データを書き出す</string>
+  <string name="settings_licenses" formatted="false">ライセンス</string>
+  <string name="morning_log_time" formatted="false">気になった時刻（任意）</string>
+  <string name="morning_log_note" formatted="false">メモ（任意）</string>
+  <string name="morning_log_save" formatted="false">記録する</string>
+  <string name="diag_sensor_time" formatted="false">センサーの測定時刻</string>
+  <string name="diag_weather_time" formatted="false">外気取得 / データ時刻</string>
+  <string name="diag_sensor_fetch" formatted="false">定期処理 / センサー取得</string>
+  <string name="diag_backup_provider" formatted="false">予備のプロバイダー</string>
+  <string name="diag_last_command" formatted="false">最後の指示</string>
+  <string name="diag_version" formatted="false">設定の更新番号</string>
+  <string name="away_notify_title" formatted="false">外出から1時間です</string>
+  <string name="away_detail_title" formatted="false">外出の詳細</string>
+  <string name="away_detail_departure" formatted="false">自宅の外側を通過</string>
+  <string name="away_detail_confirmed" formatted="false">外出を確認</string>
+  <string name="away_detail_notified" formatted="false">確認通知</string>
+  <string name="away_detail_cancel" formatted="false">送らずに閉じる</string>
+  <string name="chart_accessibility">%1$sから%2$sまでの%3$s推移。最低%4$s%6$s、最高%5$s%6$s。%7$d件。欠測%8$d区間。表示中の指示%9$d件。</string>
+  <string name="chart_band_summary">快適帯%1$s度から%2$s度。</string>
+  <string name="chart_acquired">取得</string>
+  <string name="chart_estimated">推定</string>
+  <string name="chart_average">平均 %1$s%2$s</string>
+  <string name="chart_value">%1$s%2$s</string>
+  <string name="chart_gaps">欠測 %1$d区間</string>
+  <string name="chart_period">%1$s – %2$s</string>
+  <string name="chart_command_count">表示中の指示 %1$d件</string>
+  <string name="home_schedule">%1$s / 就寝 %2$s–%3$s</string>
+  <string name="measurement_unknown">測定時刻は不明</string>
+  <string name="morning_offline_local">通信が回復したら記録を送信します。</string>
+  <string name="notification_connection">接続の確認</string>
+  <string name="notification_expired">通知の有効期限が切れました</string>
+  <string name="notification_failed">通知を送信できませんでした</string>
+  <string name="notification_pending">通知の送信待ち（端末での表示は未確認）</string>
+  <string name="outdoor_short">外気（推定）</string>
+  <string name="reason_comfort">快適帯を外れるおそれ</string>
+  <string name="reason_energy">消費電力を抑えられる見込み</string>
+  <string name="reason_insufficient">判断に必要なデータが不足</string>
+  <string name="reason_stable">快適帯の中で安定</string>
+  <string name="unit_humidity" formatted="false">%</string>
+  <string name="unit_temperature">℃</string>
+  <string name="settings_band_value">%1$s %2$s–%3$s℃</string>
+  <string name="sleep_times">%1$s–%2$s</string>
+  <string name="radius_value">%1$dm / %2$dm</string>
+  <string name="diag_release_label">リリース</string>
+  <string name="diag_raw_state">内部状態</string>
+  <string name="feedback_extra_unavailable">時刻とメモは現在の接続先では保存できません。</string>
+  <string name="chart_more_values">グラフの値を選択</string>
 </resources>
