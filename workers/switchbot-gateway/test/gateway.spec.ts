@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { exports } from "cloudflare:workers";
+import { sensorPort } from "../../climate/src/adapters/ports";
 import {
   signature,
   command,
@@ -15,6 +16,54 @@ const on = {
   fan: "auto" as const,
 };
 describe("SwitchBot gateway boundary", () => {
+  it("Climate sensorPort accepts a real Meter response through Gateway RPC", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({
+        statusCode: 100,
+        message: "success",
+        body: {
+          deviceId: "METER-ID",
+          deviceType: "Meter",
+          temperature: 22.3,
+          humidity: 45,
+          battery: 100,
+          version: "V2.9",
+        },
+      }),
+    );
+    const reading = await sensorPort({ GATEWAY: exports.default }).read(
+      new AbortController().signal,
+    );
+    expect(reading).toMatchObject({
+      temperatureC: 22.3,
+      relativeHumidityPct: 45,
+      batteryPct: 100,
+      quality: "timestamp_unknown",
+    });
+  });
+  it.each([
+    [
+      { statusCode: 190, body: { text: "private response" } },
+      "gateway_rejected",
+    ],
+    [
+      { statusCode: 100, body: { temperature: 100, humidity: 45 } },
+      "invalid_sensor",
+    ],
+  ])("Gateway RPC returns only a safe failure reason", async (body, reason) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json(body),
+    );
+    expect(await exports.default.getConfiguredMeterStatus()).toEqual({
+      ok: false,
+      reason,
+    });
+    await expect(
+      sensorPort({ GATEWAY: exports.default }).read(
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow(reason);
+  });
   it("T11 fixed independent HMAC vector", async () => {
     expect(
       await signature(
@@ -99,14 +148,12 @@ describe("SwitchBot gateway boundary", () => {
     expect(spy).not.toHaveBeenCalled();
   });
   it("T18 configured meter endpoint cannot receive caller-supplied deviceId or URL", async () => {
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () =>
-        Response.json({
-          statusCode: 100,
-          body: { temperature: 22, humidity: 45 },
-        }),
-      );
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({
+        statusCode: 100,
+        body: { temperature: 22, humidity: 45 },
+      }),
+    );
     await exports.default.getConfiguredMeterStatus();
     expect(String(spy.mock.calls[0]![0])).toBe(
       "https://api.switch-bot.com/v1.1/devices/meter-fixed/status",

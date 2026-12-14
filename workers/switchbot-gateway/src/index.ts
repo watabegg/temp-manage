@@ -1,12 +1,10 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { InferEnv } from "cf/config";
 import type config from "../cloudflare.config";
-import type {
-  DesiredAcState,
-  SensorReading,
-} from "../../climate/src/domain/types";
+import type { DesiredAcState } from "../../climate/src/domain/types";
 import { deadline } from "../../climate/src/adapters/io";
 import { DesiredAcState as validDesired } from "../../climate/src/generated/validators";
+import { sensorFailureReason, type SensorResult } from "./sensor-result";
 import {
   command,
   GatewayRejection,
@@ -18,19 +16,25 @@ export default class Gateway extends WorkerEntrypoint<Env> {
   fetch(): Response {
     return new Response("Not found", { status: 404 });
   }
-  async getConfiguredMeterStatus(): Promise<SensorReading> {
-    return deadline(5000, async (signal) =>
-      sensorReading(
-        await switchbotRequest(
-          this.env.SWITCHBOT_TOKEN,
-          this.env.SWITCHBOT_SECRET,
-          this.env.METER_DEVICE_ID,
-          null,
-          signal,
+  async getConfiguredMeterStatus(): Promise<SensorResult> {
+    try {
+      const reading = await deadline(5000, async (signal) =>
+        sensorReading(
+          await switchbotRequest(
+            this.env.SWITCHBOT_TOKEN,
+            this.env.SWITCHBOT_SECRET,
+            this.env.METER_DEVICE_ID,
+            null,
+            signal,
+          ),
+          Date.now(),
         ),
-        Date.now(),
-      ),
-    );
+      );
+      return { ok: true, reading };
+    } catch (error) {
+      // RPC transports only this allowlisted code, never upstream errors or credentials.
+      return { ok: false, reason: sensorFailureReason(error) };
+    }
   }
   async sendConfiguredAcState(
     commandId: string,

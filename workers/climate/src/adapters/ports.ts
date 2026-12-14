@@ -4,6 +4,7 @@ import type Gateway from "../../../switchbot-gateway/src";
 import type { Home } from "../home/home";
 import type { AcPort, SensorPort, WeatherPort, Weather } from "../domain/types";
 import { boundedJson, number, object, deadline } from "./io";
+import { sensorFailureReasons } from "../../../switchbot-gateway/src/sensor-result";
 import {
   SensorReading as validSensor,
   Weather as validWeather,
@@ -29,13 +30,21 @@ export function acPort(env: Env): AcPort {
       }
     : new FakeAcPort();
 }
-export function sensorPort(env: Env): SensorPort {
+export function sensorPort(env: Pick<Env, "GATEWAY">): SensorPort {
   return {
     read: (signal) =>
       deadline(
         5000,
         async () => {
-          const reading = await env.GATEWAY.getConfiguredMeterStatus();
+          if (!env.GATEWAY) throw new Error("gateway_unconfigured");
+          const result = await env.GATEWAY.getConfiguredMeterStatus();
+          if (!result.ok)
+            throw new Error(
+              sensorFailureReasons.includes(result.reason)
+                ? result.reason
+                : "rpc_error",
+            );
+          const reading = result.reading;
           if (!validSensor(reading)) throw new Error("invalid_sensor");
           return reading;
         },
@@ -45,18 +54,18 @@ export function sensorPort(env: Env): SensorPort {
 }
 export function weatherPort(env: Env): WeatherPort {
   return {
-    async read(signal): Promise<Weather> {
+    async read(signal): Promise<Weather | null> {
       const lat = Number(env.WEATHER_LATITUDE),
         lon = Number(env.WEATHER_LONGITUDE);
       if (
-        !env.WEATHER_LATITUDE ||
-        !env.WEATHER_LONGITUDE ||
+        !env.WEATHER_LATITUDE?.trim() ||
+        !env.WEATHER_LONGITUDE?.trim() ||
         !Number.isFinite(lat) ||
         !Number.isFinite(lon) ||
         Math.abs(lat) > 90 ||
         Math.abs(lon) > 180
       )
-        throw new Error("weather_unconfigured");
+        return null;
       // Coordinates must be a deliberately supplied coarse location, never device tracks.
       const url = new URL("https://api.open-meteo.com/v1/forecast");
       for (const [k, v] of Object.entries({
@@ -89,16 +98,14 @@ export function weatherPort(env: Env): WeatherPort {
         sourceTime: at(current.time),
         temperatureC: number(current.temperature_2m, -90, 60),
         relativeHumidityPct: number(current.relative_humidity_2m, 0, 100),
-        forecast: hourly.time
-          .slice(0, 12)
-          .map((v, i) => ({
-            at: at(v),
-            temperatureC: number(
-              (hourly.temperature_2m as unknown[])[i],
-              -90,
-              60,
-            ),
-          })),
+        forecast: hourly.time.slice(0, 12).map((v, i) => ({
+          at: at(v),
+          temperatureC: number(
+            (hourly.temperature_2m as unknown[])[i],
+            -90,
+            60,
+          ),
+        })),
         source: "open_meteo_model",
       };
       if (!validWeather(weather)) throw new Error("weather_invalid");

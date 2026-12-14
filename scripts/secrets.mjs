@@ -35,11 +35,20 @@ if (
   throw new Error("Invalid secret names or values");
 if (!Object.keys(values).length) throw new Error("No secrets provided");
 const secrets = Object.fromEntries(
-  Object.entries(values).map(([k, text]) => [k, { type: "secret_text", text }]),
+  Object.entries(values).map(([name, text]) => [
+    name,
+    { name, type: "secret_text", text },
+  ]),
 );
 const child = spawn(
-  "cf",
+  "bash",
   [
+    // Node's "pipe" stdin is a Unix socket. cf uses readFileSync(--file),
+    // which cannot open that socket via /dev/stdin (ENXIO). cat supplies a real
+    // anonymous pipe; only fixed command text and non-secret flags enter argv.
+    "-c",
+    'set -o pipefail; cat | cf "$@"',
+    "room-climate-secrets",
     "workers",
     "secrets",
     "bulk-edit",
@@ -52,6 +61,9 @@ const child = spawn(
 );
 // The CLI's stderr is suppressed because errors may contain echoed request material.
 child.stderr.resume();
+child.stdin.on("error", () => {
+  /* Failure is reported by the child exit handler. */
+});
 child.stdin.end(JSON.stringify({ secrets }));
 child.on("error", () => {
   console.error("Secret upload failed");

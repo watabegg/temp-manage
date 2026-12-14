@@ -54,11 +54,15 @@
   `node scripts/deploy.mjs staging` または `node scripts/deploy.mjs production`
 - デプロイ適用（`--apply` 指定時のみ Gateway → Climate の順に `cf deploy --prebuilt --mode MODE` を実行）:
   `node scripts/deploy.mjs staging --apply` または `node scripts/deploy.mjs production --apply`
-- Secret 投入（値を引数・環境変数・ログに出さず stdin JSON で渡し、内部で `cf workers secrets bulk-edit --worker NAME --file /dev/stdin` を実行、CLI の stderr は抑止）:
+- Secret 投入（stdin JSON を `{secrets: {NAME: {name: NAME, type: "secret_text", text: VALUE}}}` に変換し、匿名パイプ経由で `cf workers secrets bulk-edit --worker NAME --file /dev/stdin` に渡す。値を引数・環境変数・ログ・一時ファイルに出さず、CLI の stdout/stderr は抑止）:
   `node scripts/secrets.mjs staging climate < /path/to/protected.json`
   （対象に応じた組み合わせ: `staging|production` と `climate|gateway`）
   - Climate 用 Secret: `APP_TOKEN`, `OPENAI_API_KEY`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`（`FCM_PROJECT_ID` は var）
   - Gateway 用 Secret: `SWITCHBOT_TOKEN`, `SWITCHBOT_SECRET`
+  - Node の `spawn` の stdin pipe は Unix socket であり、CLI の `readFileSync('/dev/stdin')` は `ENXIO` になる。固定の `bash` コマンド内で `cat | cf "$@"` に変換する。CLI の入力形は `cf cli search` / `bulk-edit --help` / `cf schema workers secrets bulk-edit` と [API定義](https://developers.cloudflare.com/api/workers/secrets/methods/bulk-edit/)で確認した。`node --test scripts/secrets.test.mjs` で両環境・両Workerを偽CLIに渡して検証できる。
+  - センサー障害は jobs の `sensor_fetch_failed.reason` と `/v1/events` の `dependency_failure`（`messageJa: sensor_fetch_failed: CODE`）に許可済みコードだけを記録する。この診断イベントは `expired` で保存し、push送信しない。Gateway RPC の戻り値を `{ok, reading|reason}` に変更したため、Gateway → Climate の順に両Workerを更新する。DB移行・公開契約の変更は不要。
+  - 気象座標が未設定のときは外部取得を行わず、`weather_unconfigured` の完了済み診断1件を保持する（診断保持期限後は再作成可）。毎分の `weather_fetch_failed` は作らない。
+  - `workers/climate/test/gateway-rpc.spec.ts` は Home → 別WorkerのGateway → fake SwitchBot の実RPCを検証する。正常なMeter応答は修正前のソースでも保存に成功し、本番のsensor=nullの原因は未確定である。本番反映後は上記の診断コードとデプロイ済みVersion・Bindingを照合する。
 
 ### 未実行（担当依頼による禁止）
 - 実環境へのデプロイ、Secret 投入、実センサー、IR 送信、OpenAI・Workers AI・FCM の実通信は `NOT_RUN` である。

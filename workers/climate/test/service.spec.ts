@@ -6,6 +6,8 @@ import { createHomeApp } from "../src/http/router";
 import * as V from "../src/generated/validators";
 import { HomeService } from "../src/home/service";
 import { Repository } from "../src/home/repository";
+import { weatherPort, type Env } from "../src/adapters/ports";
+import { DeadlineError } from "../src/adapters/io";
 const on = {
   power: "on" as const,
   mode: "heat" as const,
@@ -22,6 +24,69 @@ const pending = <T>() => {
 };
 afterEach(() => vi.restoreAllMocks());
 describe("persistent executor and scheduler faults", () => {
+  it.each([
+    [new Error("gateway_unconfigured"), "gateway_unconfigured"],
+    [new Error("gateway_rejected"), "gateway_rejected"],
+    [new DeadlineError(), "timeout"],
+    [new Error("invalid_sensor"), "invalid_sensor"],
+    [new Error("arbitrary upstream text must not be stored"), "rpc_error"],
+  ])(
+    "sensor failure records a safe reason in jobs and GET /v1/events: %s",
+    (error, reason) =>
+      harness(async (s, p, c, repo) => {
+        p.sensor.read = vi.fn(async () => {
+          throw error;
+        });
+        await s.tick(c.now);
+        const job = repo
+          .jobs("diagnostic")
+          .map((row) => JSON.parse(row.data_json))
+          .find((row) => row.code === "sensor_fetch_failed");
+        expect(job.reason).toBe(reason);
+        const response = await createHomeApp(s).fetch(
+          new Request("https://home/v1/events"),
+        );
+        const events = (await response.json()) as {
+          items: Array<{ data: unknown }>;
+        };
+        expect(V.EventsResponse(events)).toBe(true);
+        expect(events.items).toContainEqual({
+          type: "notification",
+          data: expect.objectContaining({
+            kind: "dependency_failure",
+            status: "expired",
+            messageJa: `sensor_fetch_failed: ${reason}`,
+          }),
+        });
+        expect(JSON.stringify(events)).not.toContain("arbitrary upstream text");
+        expect(p.notifier.send).not.toHaveBeenCalled();
+      }),
+  );
+  it("unconfigured weather produces one completed diagnostic and no failure jobs across ticks", () =>
+    harness(async (s, p, c, repo) => {
+      p.weather = weatherPort({
+        WEATHER_LATITUDE: "",
+        WEATHER_LONGITUDE: "",
+      } as Env);
+      for (let i = 0; i < 3; i++) {
+        await s.tick(c.now);
+        c.now += MINUTE;
+      }
+      const diagnostics = repo.storage.sql
+        .exec<{ data_json: string; status: string }>(
+          "SELECT data_json,status FROM jobs WHERE kind='diagnostic'",
+        )
+        .toArray();
+      expect(diagnostics).toEqual([
+        {
+          data_json: JSON.stringify({ code: "weather_unconfigured" }),
+          status: "completed",
+        },
+      ]);
+      expect(p.sensor.read).toHaveBeenCalledTimes(3);
+      expect(repo.latestSensor()).not.toBeNull();
+      expect(fetch).not.toHaveBeenCalled();
+    }));
   it("T04 T05 Cron duplicate and threshold/review coalesce into one decision", () =>
     harness(async (s, p, c, repo) => {
       await s.tick(c.now);

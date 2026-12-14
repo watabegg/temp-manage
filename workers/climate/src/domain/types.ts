@@ -32,7 +32,8 @@ export interface AcPort {
   ): Promise<"api_accepted" | "failed_definite">;
 }
 export interface WeatherPort {
-  read(signal: AbortSignal): Promise<DTO.Weather>;
+  // null means deliberately unconfigured, not an upstream failure.
+  read(signal: AbortSignal): Promise<DTO.Weather | null>;
 }
 export interface Notifier {
   send(

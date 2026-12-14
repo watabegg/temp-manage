@@ -26,6 +26,7 @@ import { detectEvents, emptyEvents } from "../domain/events";
 import { Repository, type Runtime } from "./repository";
 import { ApiError } from "../http/errors";
 import { hash, deadline, DeadlineError, canonical } from "../adapters/io";
+import { sensorFailureReason } from "../../../switchbot-gateway/src/sensor-result";
 import {
   ProviderChain,
   type DecisionAccounting,
@@ -776,10 +777,37 @@ export class HomeService {
         }
       } else {
         r.sensorHealthy = false;
+        const reason = sensorFailureReason(sensor.reason),
+          at = iso(this.now());
         this.repo.job(id(), "sensor_failure:" + slot, "diagnostic", {
           code: "sensor_fetch_failed",
-          at: iso(this.now()),
+          reason,
+          at,
         });
+        // Existing dependency-failure events are visible through /v1/events.
+        // Terminal status keeps these diagnostics out of the push delivery queue.
+        const notificationId = id();
+        const diagnostic: DTO.EventsNotification = {
+          notificationId,
+          awayEpisodeId: null,
+          kind: "dependency_failure",
+          status: "expired",
+          messageJa: `sensor_fetch_failed: ${reason}`,
+          createdAt: at,
+          sentAt: null,
+          ackAt: null,
+          expiresAt: at,
+        };
+        this.repo.storage.sql.exec(
+          "INSERT INTO notifications VALUES(?,?,?,'expired',0,?,?,0,?,?)",
+          notificationId,
+          "sensor_failure:" + slot,
+          "dependency_failure",
+          this.now(),
+          this.now(),
+          at,
+          JSON.stringify(diagnostic),
+        );
         r.events.temperatureSince = null;
         r.events.temperatureSide = null;
       }
@@ -787,6 +815,18 @@ export class HomeService {
         const w = weather.value as DTO.Weather;
         this.repo.put("weather", id(), w.fetchedAt, w);
         r.lastWeatherAt = w.fetchedAt;
+      } else if (
+        claim.weather &&
+        weather.status === "fulfilled" &&
+        weather.value === null
+      ) {
+        const jobId = id();
+        if (
+          this.repo.job(jobId, "weather_unconfigured", "diagnostic", {
+            code: "weather_unconfigured",
+          })
+        )
+          this.repo.setJob(jobId, "completed");
       } else if (weather.status === "rejected")
         this.repo.job(id(), "weather_failure:" + slot, "diagnostic", {
           code: "weather_fetch_failed",

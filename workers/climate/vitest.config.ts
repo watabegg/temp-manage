@@ -1,6 +1,24 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+import { build } from "vite";
+const gatewayBuild = await build({
+  configFile: false,
+  envDir: false,
+  logLevel: "error",
+  build: {
+    write: false,
+    minify: false,
+    lib: { entry: "../switchbot-gateway/src/index.ts", formats: ["es"] },
+    rollupOptions: { external: ["cloudflare:workers"] },
+  },
+});
+const gatewayOutput = Array.isArray(gatewayBuild)
+  ? gatewayBuild[0]
+  : gatewayBuild;
+if (!("output" in gatewayOutput)) throw new Error("Expected Gateway bundle");
+const gatewayScript = gatewayOutput.output[0].code;
 export default defineConfig({
+  envDir: false,
   plugins: [
     cloudflareTest({
       config: false,
@@ -9,6 +27,57 @@ export default defineConfig({
         compatibilityDate: "2026-12-08",
         compatibilityFlags: ["nodejs_compat"],
         durableObjects: { HOME: { className: "Home", useSQLite: true } },
+        serviceBindings: {
+          GATEWAY: "gateway",
+          UNCONFIGURED_GATEWAY: "unconfigured-gateway",
+        },
+        workers: [
+          {
+            name: "gateway",
+            modules: true,
+            script: gatewayScript,
+            compatibilityDate: "2026-12-08",
+            bindings: {
+              SWITCHBOT_TOKEN: "fixture-token",
+              SWITCHBOT_SECRET: "fixture-secret",
+              METER_DEVICE_ID: "METER-ID",
+            },
+            outboundService: async (request) => {
+              if (
+                request.url !==
+                  "https://api.switch-bot.com/v1.1/devices/METER-ID/status" ||
+                request.method !== "GET"
+              )
+                throw new Error("Unexpected Gateway outbound request");
+              return Response.json({
+                statusCode: 100,
+                message: "success",
+                body: {
+                  deviceId: "METER-ID",
+                  deviceType: "Meter",
+                  temperature: 22.3,
+                  humidity: 45,
+                  battery: 100,
+                  version: "V2.9",
+                },
+              });
+            },
+          },
+          {
+            name: "unconfigured-gateway",
+            modules: true,
+            script: gatewayScript,
+            compatibilityDate: "2026-12-08",
+            bindings: {
+              SWITCHBOT_TOKEN: "",
+              SWITCHBOT_SECRET: "",
+              METER_DEVICE_ID: "METER-ID",
+            },
+            outboundService: async () => {
+              throw new Error("Unconfigured Gateway must not fetch");
+            },
+          },
+        ],
         bindings: {
           APP_TOKEN: "fixture-only-not-a-real-token",
           ACTUATION_MODE: "fake",
