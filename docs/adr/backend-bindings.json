@@ -1,0 +1,122 @@
+{
+  "configurationFiles": [
+    "workers/climate/cloudflare.config.ts",
+    "workers/switchbot-gateway/cloudflare.config.ts"
+  ],
+  "environments": {
+    "staging": {
+      "climate": {
+        "worker": "room-climate-staging",
+        "secrets": [
+          "APP_TOKEN",
+          "OPENAI_API_KEY",
+          "FCM_CLIENT_EMAIL",
+          "FCM_PRIVATE_KEY"
+        ],
+        "vars": [
+          "FCM_PROJECT_ID",
+          "OPENAI_MODEL",
+          "WORKERS_AI_MODEL",
+          "ACTUATION_MODE",
+          "RELEASE_ID",
+          "WEATHER_LATITUDE",
+          "WEATHER_LONGITUDE",
+          "SENSOR_LATENCY_VERIFIED",
+          "AC_MIN_C",
+          "AC_MAX_C",
+          "AC_STEP_C",
+          "AC_CAPABILITY_VERIFIED",
+          "DAILY_TOKEN_LIMIT",
+          "DAILY_COST_LIMIT_MICRO_USD",
+          "OPENAI_INPUT_MICRO_USD_PER_MILLION",
+          "OPENAI_OUTPUT_MICRO_USD_PER_MILLION"
+        ],
+        "bindings": [
+          "HOME",
+          "GATEWAY",
+          "AI"
+        ]
+      },
+      "gateway": {
+        "worker": "room-climate-gateway-staging",
+        "secrets": [
+          "SWITCHBOT_TOKEN",
+          "SWITCHBOT_SECRET"
+        ],
+        "vars": [
+          "METER_DEVICE_ID",
+          "AC_DEVICE_ID",
+          "ACTUATION_MODE",
+          "AC_MIN_C",
+          "AC_MAX_C",
+          "AC_STEP_C",
+          "AC_CAPABILITY_VERIFIED"
+        ],
+        "bindings": []
+      }
+    },
+    "production": {
+      "climate": {
+        "worker": "room-climate-production",
+        "secrets": [
+          "APP_TOKEN",
+          "OPENAI_API_KEY",
+          "FCM_CLIENT_EMAIL",
+          "FCM_PRIVATE_KEY"
+        ],
+        "vars": [
+          "FCM_PROJECT_ID",
+          "OPENAI_MODEL",
+          "WORKERS_AI_MODEL",
+          "ACTUATION_MODE",
+          "RELEASE_ID",
+          "WEATHER_LATITUDE",
+          "WEATHER_LONGITUDE",
+          "SENSOR_LATENCY_VERIFIED",
+          "AC_MIN_C",
+          "AC_MAX_C",
+          "AC_STEP_C",
+          "AC_CAPABILITY_VERIFIED",
+          "DAILY_TOKEN_LIMIT",
+          "DAILY_COST_LIMIT_MICRO_USD",
+          "OPENAI_INPUT_MICRO_USD_PER_MILLION",
+          "OPENAI_OUTPUT_MICRO_USD_PER_MILLION"
+        ],
+        "bindings": [
+          "HOME",
+          "GATEWAY",
+          "AI"
+        ]
+      },
+      "gateway": {
+        "worker": "room-climate-gateway-production",
+        "secrets": [
+          "SWITCHBOT_TOKEN",
+          "SWITCHBOT_SECRET"
+        ],
+        "vars": [
+          "METER_DEVICE_ID",
+          "AC_DEVICE_ID",
+          "ACTUATION_MODE",
+          "AC_MIN_C",
+          "AC_MAX_C",
+          "AC_STEP_C",
+          "AC_CAPABILITY_VERIFIED"
+        ],
+        "bindings": []
+      }
+    }
+  },
+  "commands": {
+    "doctor": "node scripts/doctor.mjs",
+    "qa": "node scripts/qa.mjs",
+    "build": "node scripts/deploy.mjs staging|production",
+    "deploy": "node scripts/deploy.mjs staging|production --apply",
+    "secrets": "node scripts/secrets.mjs staging|production climate|gateway < /path/to/protected.json"
+  },
+  "secretInput": "JSON object mapping declared secret names to strings; stdin only",
+  "varsInput": "Set worker.env bindings.text in the appropriate cloudflare.config.ts, then build/deploy with the selected mode",
+  "externalCalls": "NOT_RUN",
+  "deployment": "NOT_RUN",
+  "localInstallNote": "Restricted sandbox required a temporary pnpm store, now removed. Existing node_modules passed QA after cleanup. If reinstalling into the normal shared store, run pnpm install --force."
+}

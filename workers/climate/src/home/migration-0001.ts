@@ -1,0 +1,23 @@
+export const migration0001 = `
+ CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,applied_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,data_json TEXT NOT NULL,updated_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS runtime_state(id INTEGER PRIMARY KEY CHECK(id=1),data_json TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS measurements(id TEXT PRIMARY KEY,minute_slot INTEGER NOT NULL UNIQUE,at TEXT NOT NULL,data_json TEXT NOT NULL,temperature_c REAL NOT NULL,rh_pct REAL NOT NULL,quality TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS weather(id TEXT PRIMARY KEY,at TEXT NOT NULL,data_json TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS presence_events(id TEXT PRIMARY KEY,epoch TEXT NOT NULL,seq INTEGER NOT NULL,at TEXT NOT NULL,data_json TEXT NOT NULL,applied INTEGER NOT NULL,UNIQUE(epoch,seq));
+ CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY,scope TEXT NOT NULL UNIQUE,payload_hash TEXT NOT NULL,generation INTEGER NOT NULL,status TEXT NOT NULL,at TEXT NOT NULL,data_json TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS decisions(id TEXT PRIMARY KEY,at TEXT NOT NULL,data_json TEXT NOT NULL,input_snapshot TEXT NOT NULL,provider TEXT NOT NULL,model TEXT,usage_json TEXT NOT NULL,result TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,dedup_key TEXT NOT NULL UNIQUE,kind TEXT NOT NULL,status TEXT NOT NULL,generation INTEGER NOT NULL,lease_until INTEGER NOT NULL,at TEXT NOT NULL,data_json TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,episode_id TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL,next_attempt_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,generation INTEGER NOT NULL,at TEXT NOT NULL,data_json TEXT NOT NULL,UNIQUE(episode_id,kind));
+ CREATE TABLE IF NOT EXISTS push_registration(id INTEGER PRIMARY KEY CHECK(id=1),epoch TEXT NOT NULL,destination_id TEXT,updated_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY,at TEXT NOT NULL,data_json TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS forecasts(id TEXT PRIMARY KEY,at TEXT NOT NULL,due_at TEXT NOT NULL,data_json TEXT NOT NULL,input_snapshot TEXT NOT NULL,baseline_c REAL,actual_c REAL,evaluated_at TEXT);
+ CREATE TABLE IF NOT EXISTS forecast_metrics(id TEXT PRIMARY KEY,at TEXT NOT NULL,data_json TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS prediction_models(id TEXT PRIMARY KEY,at TEXT NOT NULL,data_json TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS saved_requests(scope TEXT PRIMARY KEY,payload_hash TEXT NOT NULL,response_json TEXT NOT NULL,at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS aggregates_15m(bucket INTEGER PRIMARY KEY,count INTEGER NOT NULL,expected_count INTEGER NOT NULL,min_c REAL,max_c REAL,avg_c REAL,min_rh REAL,max_rh REAL,avg_rh REAL,quality_counts TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS aggregates_1h(bucket INTEGER PRIMARY KEY,count INTEGER NOT NULL,expected_count INTEGER NOT NULL,min_c REAL,max_c REAL,avg_c REAL,min_rh REAL,max_rh REAL,avg_rh REAL,quality_counts TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS forecasts_due ON forecasts(evaluated_at,due_at);
+ CREATE INDEX IF NOT EXISTS jobs_status ON jobs(kind,status,at);
+ CREATE INDEX IF NOT EXISTS notification_due ON notifications(status,next_attempt_at);
+`;

@@ -1,0 +1,10 @@
+{
+  "name": "@room-climate/gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
+    "test": "vitest run",
+    "build": "cf build"
+  }
+}

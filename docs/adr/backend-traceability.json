@@ -1,0 +1,639 @@
+{
+  "requirements": {
+    "R01": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/index.ts",
+        "workers/climate/src/home/home.ts"
+      ],
+      "automatedTests": [
+        "T04"
+      ],
+      "remaining": []
+    },
+    "R02": {
+      "status": "outside_backend_scope",
+      "implementation": [],
+      "automatedTests": [],
+      "remaining": [
+        "android lane"
+      ]
+    },
+    "R03": {
+      "status": "backend_implemented",
+      "implementation": [
+        "contracts/schemas/presence.json",
+        "workers/climate/src/adapters/ports.ts"
+      ],
+      "automatedTests": [
+        "T18"
+      ],
+      "remaining": [
+        "端末内の位置判定はAndroid lane"
+      ]
+    },
+    "R04": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/domain/presence.ts",
+        "workers/climate/src/home/service.ts"
+      ],
+      "automatedTests": [
+        "T02",
+        "T13",
+        "T15",
+        "T24",
+        "F12"
+      ],
+      "remaining": []
+    },
+    "R05": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/domain/candidates.ts",
+        "workers/climate/src/home/service.ts"
+      ],
+      "automatedTests": [
+        "T02",
+        "T13",
+        "F12"
+      ],
+      "remaining": []
+    },
+    "R06": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/home/service.ts",
+        "workers/climate/src/adapters/fcm.ts"
+      ],
+      "automatedTests": [
+        "T16",
+        "T17"
+      ],
+      "remaining": [
+        "D15/実FCM表示"
+      ]
+    },
+    "R07": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/domain/candidates.ts"
+      ],
+      "automatedTests": [
+        "T06",
+        "F11"
+      ],
+      "remaining": [
+        "D14/実IR再設定"
+      ]
+    },
+    "R08": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/home/service.ts"
+      ],
+      "automatedTests": [
+        "T24",
+        "T29",
+        "T30"
+      ],
+      "remaining": []
+    },
+    "R09": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/home/repository.ts",
+        "workers/switchbot-gateway/src/switchbot.ts"
+      ],
+      "automatedTests": [
+        "T04",
+        "T11",
+        "F15"
+      ],
+      "remaining": [
+        "D11/D12/実センサー更新遅延"
+      ]
+    },
+    "R10": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/domain/events.ts",
+        "workers/climate/src/home/service.ts"
+      ],
+      "automatedTests": [
+        "T04",
+        "T05"
+      ],
+      "remaining": []
+    },
+    "R11": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/adapters/decision.ts",
+        "workers/climate/src/home/service.ts"
+      ],
+      "automatedTests": [
+        "T09",
+        "T10",
+        "T23"
+      ],
+      "remaining": [
+        "対象account catalog/モデル実疎通"
+      ]
+    },
+    "R12": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/adapters/ports.ts"
+      ],
+      "automatedTests": [
+        "T12"
+      ],
+      "remaining": [
+        "概略気象座標、実Open-Meteo疎通"
+      ]
+    },
+    "R13": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/domain/time.ts",
+        "workers/climate/src/domain/presence.ts",
+        "workers/climate/src/domain/prediction.ts"
+      ],
+      "automatedTests": [
+        "T14",
+        "T15",
+        "T29"
+      ],
+      "remaining": [
+        "本人sleep extension選択、D18一晩"
+      ]
+    },
+    "R14": {
+      "status": "stage_a_implemented_promotion_recording_only",
+      "implementation": [
+        "workers/climate/src/domain/prediction.ts",
+        "workers/climate/src/home/service.ts"
+      ],
+      "automatedTests": [
+        "T21",
+        "F07",
+        "F08",
+        "F09",
+        "F10",
+        "F16"
+      ],
+      "remaining": [
+        "B/C学習器・自動昇格未実装。未較正予測を高度制御に使用しない"
+      ]
+    },
+    "R15": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/home/service.ts",
+        "workers/climate/src/home/archive.ts"
+      ],
+      "automatedTests": [
+        "T22"
+      ],
+      "remaining": [
+        "Android表示"
+      ]
+    },
+    "R16": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/switchbot-gateway/cloudflare.config.ts",
+        "scripts/secrets.mjs"
+      ],
+      "automatedTests": [
+        "T18",
+        "T24"
+      ],
+      "remaining": [
+        "Secret投入はオーケストレータ"
+      ]
+    },
+    "R17": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/index.ts"
+      ],
+      "automatedTests": [
+        "T18"
+      ],
+      "remaining": []
+    },
+    "R18": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/home/service.ts",
+        "workers/climate/src/adapters/io.ts"
+      ],
+      "automatedTests": [
+        "T02",
+        "T07",
+        "T08",
+        "T20",
+        "T25",
+        "T26",
+        "T27",
+        "T28"
+      ],
+      "remaining": []
+    },
+    "R19": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/cloudflare.config.ts",
+        "workers/switchbot-gateway/src/index.ts",
+        "workers/climate/src/adapters/ports.ts"
+      ],
+      "automatedTests": [
+        "T24"
+      ],
+      "remaining": []
+    },
+    "R20": {
+      "status": "backend_implemented",
+      "implementation": [
+        "workers/climate/src/domain/presence.ts",
+        "workers/climate/src/home/archive.ts"
+      ],
+      "automatedTests": [
+        "T13",
+        "T22",
+        "T30"
+      ],
+      "remaining": [
+        "Android再起動/キー失効/復元QA"
+      ]
+    },
+    "R21": {
+      "status": "backend_messages_implemented",
+      "implementation": [
+        "workers/climate/src/http/errors.ts",
+        "workers/climate/src/home/service.ts"
+      ],
+      "automatedTests": [
+        "T18"
+      ],
+      "remaining": [
+        "UI/コピー/実機は別lane"
+      ]
+    },
+    "R22": {
+      "status": "automated_backend_checks_implemented",
+      "implementation": [
+        "workers/climate/test/",
+        "workers/switchbot-gateway/test/",
+        "scripts/qa.mjs"
+      ],
+      "automatedTests": [
+        "T01-T30",
+        "F01-F16"
+      ],
+      "remaining": [
+        "独立レビューと実機QAはオーケストレータ"
+      ]
+    }
+  },
+  "tests": {
+    "T01": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T02": {
+      "cases": [
+        "workers/climate/test/providers.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T03": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts",
+        "workers/climate/test/providers.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T04": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T05": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T06": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T07": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T08": {
+      "cases": [
+        "workers/climate/test/providers.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T09": {
+      "cases": [
+        "workers/climate/test/providers.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T10": {
+      "cases": [
+        "workers/climate/test/providers.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T11": {
+      "cases": [
+        "workers/switchbot-gateway/test/gateway.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T12": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T13": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T14": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T15": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T16": {
+      "cases": [
+        "workers/climate/test/fcm.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T17": {
+      "cases": [
+        "workers/climate/test/fcm.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T18": {
+      "cases": [
+        "workers/switchbot-gateway/test/gateway.spec.ts",
+        "workers/climate/test/contracts.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T19": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T20": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T21": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T22": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts",
+        "workers/climate/test/service.spec.ts",
+        "workers/climate/test/contracts.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T23": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts",
+        "workers/climate/test/providers.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T24": {
+      "cases": [
+        "workers/switchbot-gateway/test/gateway.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T25": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T26": {
+      "cases": [
+        "workers/climate/test/providers.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T27": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T28": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T29": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    },
+    "T30": {
+      "cases": [
+        "workers/climate/test/service.spec.ts"
+      ],
+      "status": "implemented",
+      "note": "backend範囲。Android画面・実機結果を含まない"
+    }
+  },
+  "fixtures": {
+    "F01": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F02": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F03": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F04": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F05": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F06": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F07": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F08": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F09": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F10": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F11": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F12": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F13": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F14": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F15": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    },
+    "F16": {
+      "cases": [
+        "workers/climate/test/domain.spec.ts",
+        "workers/climate/test/service.spec.ts"
+      ],
+      "expectedValues": "hardcoded_from_spec_19_1a"
+    }
+  },
+  "execution": {
+    "command": "pnpm -r typecheck && pnpm -r test",
+    "runtime": "Cloudflare Vitest/workerd, SQLite Durable Object",
+    "externalApis": "fake_only",
+    "deployment": "NOT_RUN",
+    "realDeviceQA": "NOT_RUN",
+    "exitStatus": 0,
+    "testCounts": {
+      "climate": 148,
+      "gateway": 7,
+      "total": 155
+    }
+  }
+}

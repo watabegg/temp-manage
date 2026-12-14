@@ -1,0 +1,489 @@
+import { migration0001 } from "./migration-0001";
+import type * as DTO from "../generated/contracts";
+import type {
+  Lease,
+  SensorReading,
+  SettingsValues,
+  Clock,
+} from "../domain/types";
+import { DEFAULT_SETTINGS, iso } from "../domain/types";
+import { emptyPresence, type PresenceRuntime } from "../domain/presence";
+import { emptyEvents, type EventState } from "../domain/events";
+import type { ProviderState } from "../adapters/decision";
+export type Runtime = {
+  revision: number;
+  presence: PresenceRuntime;
+  control: DTO.SessionState;
+  collection: Lease | null;
+  collectionGeneration: number;
+  inference: Lease | null;
+  inferenceGeneration: number;
+  commandGeneration: number;
+  activeCommandId: string | null;
+  commandLeaseUntil: number;
+  lastCommand: DTO.CommandRecord | null;
+  lastCollectedSlot: number;
+  lastTickAt: string | null;
+  lastSensorFetchAt: string | null;
+  sensorHealthy: boolean;
+  lastWeatherAt: string | null;
+  lastDecisionAt: string | null;
+  lastDecisionRevision: number;
+  lastMetricsSlot: number;
+  lastTestNotificationRequestAt: number;
+  lastReviewSlot: number;
+  events: EventState;
+  providers: { openai: ProviderState; workersAi: ProviderState };
+  daily: DTO.Status["diagnostics"]["dailyAttempts"] & {
+    costMicroUsd: number;
+    reservedTokens: number;
+  };
+  pushHealth: DTO.CommonHealth;
+  lastEvaluationRequestAt: number;
+  lastSeriesAt: number;
+  lastExportAt: number;
+};
+export function initialRuntime(now: number): Runtime {
+  return {
+    revision: 1,
+    presence: emptyPresence(),
+    control: {
+      mode: "shadow",
+      actuationArmed: false,
+      paused: false,
+      pausedUntil: null,
+    },
+    collection: null,
+    collectionGeneration: 0,
+    inference: null,
+    inferenceGeneration: 0,
+    commandGeneration: 0,
+    activeCommandId: null,
+    commandLeaseUntil: 0,
+    lastCommand: null,
+    lastCollectedSlot: -1,
+    lastTickAt: null,
+    lastSensorFetchAt: null,
+    sensorHealthy: false,
+    lastWeatherAt: null,
+    lastDecisionAt: null,
+    lastDecisionRevision: 0,
+    lastMetricsSlot: -1,
+    lastTestNotificationRequestAt: 0,
+    lastReviewSlot: -1,
+    events: emptyEvents(),
+    providers: {
+      openai: { openUntil: 0, failures: 0, health: "unknown" },
+      workersAi: { openUntil: 0, failures: 0, health: "unknown" },
+    },
+    daily: {
+      dateUtc: iso(now).slice(0, 10),
+      decisionCycles: 0,
+      openai: 0,
+      workersAi: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      costMicroUsd: 0,
+      reservedTokens: 0,
+    },
+    pushHealth: "unknown",
+    lastEvaluationRequestAt: 0,
+    lastSeriesAt: 0,
+    lastExportAt: 0,
+  };
+}
+export const EXPORT_TABLES = [
+  "measurements",
+  "weather",
+  "presence_events",
+  "decisions",
+  "commands",
+  "notifications",
+  "forecasts",
+  "forecast_metrics",
+  "feedback",
+] as const;
+export type ExportTable = (typeof EXPORT_TABLES)[number];
+const kinds: Record<ExportTable, DTO.ExportRecord["type"]> = {
+  measurements: "sensor",
+  weather: "weather",
+  presence_events: "presence",
+  decisions: "decision",
+  commands: "command",
+  notifications: "notification",
+  forecasts: "forecast",
+  forecast_metrics: "forecast_metrics",
+  feedback: "feedback",
+};
+
+export class Repository {
+  constructor(
+    readonly storage: DurableObjectStorage,
+    private clock: Clock,
+  ) {
+    this.atomic(() => {
+      storage.sql.exec(migration0001);
+      for (const table of EXPORT_TABLES)
+        storage.sql.exec(
+          `CREATE INDEX IF NOT EXISTS ${table}_at ON ${table}(at,id)`,
+        );
+      storage.sql.exec(
+        "INSERT OR IGNORE INTO schema_migrations VALUES(1,?)",
+        iso(clock.now()),
+      );
+      storage.sql.exec(
+        "INSERT OR IGNORE INTO runtime_state VALUES(1,?)",
+        JSON.stringify(initialRuntime(clock.now())),
+      );
+      storage.sql.exec(
+        "INSERT OR IGNORE INTO settings VALUES(1,1,?,?)",
+        JSON.stringify(DEFAULT_SETTINGS),
+        iso(clock.now()),
+      );
+    });
+  }
+  atomic<T>(fn: () => T): T {
+    return this.storage.transactionSync(fn);
+  }
+  runtime(): Runtime {
+    return JSON.parse(
+      this.storage.sql
+        .exec<{ data_json: string }>(
+          "SELECT data_json FROM runtime_state WHERE id=1",
+        )
+        .one().data_json,
+    ) as Runtime;
+  }
+  save(r: Runtime): void {
+    this.storage.sql.exec(
+      "UPDATE runtime_state SET data_json=? WHERE id=1",
+      JSON.stringify(r),
+    );
+  }
+  mutate<T>(fn: (r: Runtime) => T): T {
+    return this.atomic(() => {
+      const r = this.runtime(),
+        result = fn(r);
+      this.save(r);
+      return result;
+    });
+  }
+  settings(): { version: number; values: SettingsValues } {
+    const row = this.storage.sql
+      .exec<{ version: number; data_json: string }>(
+        "SELECT version,data_json FROM settings WHERE id=1",
+      )
+      .one();
+    return {
+      version: row.version,
+      values: JSON.parse(row.data_json) as SettingsValues,
+    };
+  }
+  updateSettings(values: SettingsValues, version: number): void {
+    this.storage.sql.exec(
+      "UPDATE settings SET data_json=?,version=?,updated_at=? WHERE id=1",
+      JSON.stringify(values),
+      version,
+      iso(this.clock.now()),
+    );
+  }
+  latestSensor(): SensorReading | null {
+    const row = this.storage.sql
+      .exec<{ data_json: string }>(
+        "SELECT data_json FROM measurements ORDER BY minute_slot DESC LIMIT 1",
+      )
+      .toArray()[0];
+    return row ? (JSON.parse(row.data_json) as SensorReading) : null;
+  }
+  sensorHistory(from: number, to: number): SensorReading[] {
+    return this.storage.sql
+      .exec<{ data_json: string }>(
+        "SELECT data_json FROM measurements WHERE at>=? AND at<=? ORDER BY at LIMIT 121",
+        iso(from),
+        iso(to),
+      )
+      .toArray()
+      .map((r) => JSON.parse(r.data_json) as SensorReading);
+  }
+  sensor(slot: number, s: SensorReading): void {
+    this.storage.sql.exec(
+      "INSERT OR IGNORE INTO measurements VALUES(?,?,?,?,?,?,?)",
+      s.id,
+      slot,
+      iso(Date.parse(s.fetchedAt)),
+      JSON.stringify(s),
+      s.temperatureC,
+      s.relativeHumidityPct,
+      s.quality,
+    );
+  }
+  put(
+    table: "weather" | "feedback" | "forecast_metrics",
+    id: string,
+    at: string,
+    value: unknown,
+  ): void {
+    this.storage.sql.exec(
+      `INSERT OR REPLACE INTO ${table}(id,at,data_json) VALUES(?,?,?)`,
+      id,
+      iso(Date.parse(at)),
+      JSON.stringify(value),
+    );
+  }
+  latestWeather(): DTO.Weather | null {
+    const row = this.storage.sql
+      .exec<{ data_json: string }>(
+        "SELECT data_json FROM weather ORDER BY at DESC LIMIT 1",
+      )
+      .toArray()[0];
+    return row ? (JSON.parse(row.data_json) as DTO.Weather) : null;
+  }
+  command(id: string): DTO.CommandRecord | null {
+    const row = this.storage.sql
+      .exec<{ data_json: string }>(
+        "SELECT data_json FROM commands WHERE id=?",
+        id,
+      )
+      .toArray()[0];
+    return row ? (JSON.parse(row.data_json) as DTO.CommandRecord) : null;
+  }
+  insertCommand(scope: string, hash: string, c: DTO.CommandRecord): void {
+    this.storage.sql.exec(
+      "INSERT INTO commands VALUES(?,?,?,?,?,?,?)",
+      c.commandId,
+      scope,
+      hash,
+      c.commandGeneration,
+      c.result,
+      iso(Date.parse(c.preparedAt)),
+      JSON.stringify(c),
+    );
+  }
+  updateCommand(c: DTO.CommandRecord): void {
+    this.storage.sql.exec(
+      "UPDATE commands SET status=?,data_json=? WHERE id=?",
+      c.result,
+      JSON.stringify(c),
+      c.commandId,
+    );
+  }
+  commandsSince(at: number): number {
+    return this.storage.sql
+      .exec<{ count: number }>(
+        "SELECT count(*) AS count FROM commands WHERE at>=? AND status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(data_json,'$.desiredState.power')='on'",
+        iso(at),
+      )
+      .one().count;
+  }
+  saved<T>(scope: string): { hash: string; response: T } | null {
+    const row = this.storage.sql
+      .exec<{ payload_hash: string; response_json: string }>(
+        "SELECT payload_hash,response_json FROM saved_requests WHERE scope=?",
+        scope,
+      )
+      .toArray()[0];
+    return row
+      ? { hash: row.payload_hash, response: JSON.parse(row.response_json) as T }
+      : null;
+  }
+  saveRequest(scope: string, hash: string, value: unknown): void {
+    this.storage.sql.exec(
+      "INSERT OR REPLACE INTO saved_requests VALUES(?,?,?,?)",
+      scope,
+      hash,
+      JSON.stringify(value),
+      iso(this.clock.now()),
+    );
+  }
+  registration(): { epoch: string; destination: string | null } | null {
+    const row = this.storage.sql
+      .exec<{ epoch: string; destination_id: string | null }>(
+        "SELECT epoch,destination_id FROM push_registration WHERE id=1",
+      )
+      .toArray()[0];
+    return row ? { epoch: row.epoch, destination: row.destination_id } : null;
+  }
+  register(epoch: string, destination: string | null): void {
+    this.storage.sql.exec(
+      "INSERT OR REPLACE INTO push_registration VALUES(1,?,?,?)",
+      epoch,
+      destination,
+      iso(this.clock.now()),
+    );
+  }
+  appendPresence(e: DTO.PresenceEvidence, applied: boolean): boolean {
+    const existing = this.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM presence_events WHERE id=? OR (epoch=? AND seq=?)",
+        e.eventId,
+        e.installEpoch,
+        e.sequence,
+      )
+      .toArray()[0];
+    if (existing) return existing.id === e.eventId;
+    this.storage.sql.exec(
+      "INSERT INTO presence_events VALUES(?,?,?,?,?,?)",
+      e.eventId,
+      e.installEpoch,
+      e.sequence,
+      e.receivedAt,
+      JSON.stringify(e),
+      applied ? 1 : 0,
+    );
+    return true;
+  }
+  job(id: string, dedup: string, kind: string, payload: unknown): boolean {
+    this.storage.sql.exec(
+      "INSERT OR IGNORE INTO jobs VALUES(?,?,?,'claimed',0,0,?,?)",
+      id,
+      dedup,
+      kind,
+      iso(this.clock.now()),
+      JSON.stringify(payload),
+    );
+    return (
+      this.storage.sql
+        .exec<{ id: string }>("SELECT id FROM jobs WHERE dedup_key=?", dedup)
+        .one().id === id
+    );
+  }
+  jobs(kind: string): Array<{
+    at: string;
+    id: string;
+    data_json: string;
+    status: string;
+    generation: number;
+    lease_until: number;
+  }> {
+    return this.storage.sql
+      .exec<{
+        at: string;
+        id: string;
+        data_json: string;
+        status: string;
+        generation: number;
+        lease_until: number;
+      }>(
+        "SELECT at,id,data_json,status,generation,lease_until FROM jobs WHERE kind=? AND status IN ('claimed','running') ORDER BY at LIMIT 20",
+        kind,
+      )
+      .toArray();
+  }
+  setJob(id: string, status: string, lease: number = 0): void {
+    this.storage.sql.exec(
+      "UPDATE jobs SET status=?,lease_until=? WHERE id=?",
+      status,
+      lease,
+      id,
+    );
+  }
+  decision(
+    d: DTO.EventsDecision,
+    input: unknown,
+    model: string | null,
+    result: string,
+    usage: unknown,
+  ): void {
+    this.storage.sql.exec(
+      "INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?)",
+      d.decisionId,
+      d.at,
+      JSON.stringify(d),
+      JSON.stringify(input),
+      d.provider,
+      model,
+      JSON.stringify(usage),
+      result,
+    );
+  }
+  page(
+    from: string,
+    to: string,
+    limit: number,
+    after: { at: string; kind: string; id: string } | null,
+    eventOnly = false,
+  ): Array<{ id: string; at: string; kind: string; data_json: string }> {
+    const tables = eventOnly
+      ? (["decisions", "commands", "notifications"] as const)
+      : EXPORT_TABLES;
+    const cmp = eventOnly ? "<" : ">",
+      direction = eventOnly ? "DESC" : "ASC",
+      cursorAt = after?.at ?? (eventOnly ? "9999" : "");
+    from = iso(Date.parse(from));
+    to = iso(Date.parse(to));
+    const rows = tables.flatMap((t) =>
+      this.storage.sql
+        .exec<{ id: string; at: string; kind: string; data_json: string }>(
+          `SELECT id,at,'${kinds[t]}' AS kind,data_json FROM ${t} WHERE at>=? AND at<? AND (at${cmp}? OR (at=? AND (? ${cmp} ? OR (? = ? AND id${cmp}?)))) ORDER BY at ${direction},id ${direction} LIMIT ?`,
+          from,
+          to,
+          cursorAt,
+          cursorAt,
+          kinds[t],
+          after?.kind ?? "",
+          kinds[t],
+          after?.kind ?? "",
+          after?.id ?? "",
+          limit,
+        )
+        .toArray(),
+    );
+    return rows
+      .sort(
+        (a, b) =>
+          (eventOnly ? -1 : 1) *
+          (a.at.localeCompare(b.at) ||
+            a.kind.localeCompare(b.kind) ||
+            a.id.localeCompare(b.id)),
+      )
+      .slice(0, limit);
+  }
+  maintain(now: number): void {
+    this.atomic(() => {
+      // Aggregate only the just-completed buckets; never rescan an entire retention window.
+      for (const [table, step] of [
+        ["aggregates_15m", 900000],
+        ["aggregates_1h", 3600000],
+      ] as const) {
+        const bucket = Math.floor(now / step) * step - step;
+        this.storage.sql.exec(
+          `INSERT OR IGNORE INTO ${table} SELECT ?,count(*),?,min(temperature_c),max(temperature_c),avg(temperature_c),min(rh_pct),max(rh_pct),avg(rh_pct),json_object('timestamp_unknown',sum(quality='timestamp_unknown'),'provider_timestamp',sum(quality='provider_timestamp')) FROM measurements WHERE at>=? AND at<?`,
+          bucket,
+          step / 60000,
+          iso(bucket),
+          iso(bucket + step),
+        );
+      }
+      const raw = iso(now - 90 * 86400000),
+        year = iso(now - 365 * 86400000),
+        week = iso(now - 7 * 86400000);
+      for (const table of EXPORT_TABLES) {
+        const cutoff = [
+          "decisions",
+          "commands",
+          "notifications",
+          "feedback",
+          "forecast_metrics",
+        ].includes(table)
+          ? year
+          : raw;
+        this.storage.sql.exec(
+          `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE at<? ORDER BY at LIMIT 100)`,
+          cutoff,
+        );
+      }
+      this.storage.sql.exec(
+        "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE at<? LIMIT 100)",
+        week,
+      );
+      this.storage.sql.exec(
+        "DELETE FROM aggregates_15m WHERE bucket IN (SELECT bucket FROM aggregates_15m WHERE bucket<? LIMIT 100)",
+        now - 365 * 86400000,
+      );
+      this.storage.sql.exec(
+        "DELETE FROM aggregates_1h WHERE bucket IN (SELECT bucket FROM aggregates_1h WHERE bucket<? LIMIT 100)",
+        now - 3 * 365 * 86400000,
+      );
+    });
+  }
+}

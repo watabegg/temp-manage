@@ -1,0 +1,26 @@
+{
+  "name": "room-climate",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.2",
+  "scripts": {
+    "generate": "node scripts/generate-contracts.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "doctor": "node scripts/doctor.mjs"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "@types/node": "24.10.1",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "yaml": "2.8.2",
+    "vitest": "5.0.5",
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/vite-plugin": "2.0.3",
+    "@cloudflare/workers-types": "5.20261211.1",
+    "cf": "1.1.0",
+    "vite": "8.0.0",
+    "prettier": "3.10.3"
+  }
+}
