@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -28,6 +29,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.roomclimate.*
 import dev.roomclimate.R
 import dev.roomclimate.BuildConfig
@@ -50,21 +54,18 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
     if(filled) Button(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=MaterialTheme.shapes.medium){Label(title)}
     else OutlinedButton(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=MaterialTheme.shapes.medium,colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.onSurface)){Label(title)}
 }
-@Composable fun Banner(text: String,error: Boolean=false,onClick: (()->Unit)?=null) {
-    val colors=MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().background(if(error)colors.tertiaryContainer else colors.surfaceVariant,MaterialTheme.shapes.medium).padding(horizontal=16.dp,vertical=8.dp)
-        .semantics { liveRegion=LiveRegionMode.Polite },verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        WarningGlyph(error)
-        Text(text,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
-        if(onClick!=null) TextButton(onClick,Modifier.heightIn(min=48.dp)){Label(R.string.common_refresh)}
+val tabs=listOf(Screen.Home,Screen.History,Screen.Settings)
+
+@Composable fun BottomTabs(screen:Screen,open:(Screen)->Unit) {
+    NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainer) {
+        tabs.forEach { destination ->
+            NavigationBarItem(selected=screen==destination,onClick={open(destination)},icon={NavGlyph(destination)},
+                label={Text(if(destination==Screen.Home)stringResource(R.string.nav_home) else navTitle(destination))})
+        }
     }
 }
-@Composable private fun WarningGlyph(error: Boolean) {
-    val color=if(error)MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
-    Glyph(ClimateGlyph.Error, Modifier.size(20.dp), color)
-}
 @Composable fun navTitle(screen: Screen): String = stringResource(when(screen) {
-    Screen.Home->R.string.app_name; Screen.Trend->R.string.nav_trends;Screen.History->R.string.nav_history;Screen.Settings->R.string.nav_settings
+    Screen.Home->R.string.app_name; Screen.History->R.string.nav_records;Screen.Settings->R.string.nav_settings
     Screen.Permissions->R.string.setup_perm_heading;Screen.Mode->R.string.settings_mode_label;Screen.Data->R.string.settings_export_license_label
     Screen.Comfort->R.string.settings_day_band_label;Screen.Sleep->R.string.settings_sleep_band_label;Screen.Weather->R.string.weather_location
     Screen.Setup->R.string.app_name;Screen.Diagnostics->R.string.settings_diagnostics_label;Screen.Morning->R.string.settings_morning_log_label;Screen.Away->R.string.away_detail_title
@@ -79,10 +80,8 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
     val screen by vm.screen.collectAsStateWithLifecycle();val localMessage by vm.localMessage.collectAsStateWithLifecycle()
     val healthy by vm.healthy.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
-    val context=LocalContext.current
+    val notifications by vm.notifications.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<String?>(null) }
-    var moreActions by remember { mutableStateOf(false) }
-    var setpoint by rememberSaveable { mutableStateOf("22") }
     LaunchedEffect(localMessage,state.notice) {
         if(localMessage!=null || state.notice!=null) {
             kotlinx.coroutines.delay(3200)
@@ -90,48 +89,42 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
             vm.repository.clearNotice()
         }
     }
-    val main=screen in listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Settings)
+    val owner=LocalLifecycleOwner.current
+    LaunchedEffect(owner,screen,cfg.setupComplete) {
+        if(screen==Screen.Home && cfg.setupComplete)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while(true) {
+                kotlinx.coroutines.delay(120_000)
+                if(!vm.state.value.busy)vm.repository.refresh()
+            }
+        }
+    }
+    val main=screen in tabs
     var step by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(screen==Screen.Setup && step>0){step--}
     BackHandler(!main && screen!=Screen.Setup){vm.back()}
     val manualEnabled=canSendManual(state,false,vm.repository.serverNow())
-    val onEnabled=canSendManual(state,true,vm.repository.serverNow())
+    val strip=warning(state,now,cfg.hadLocation && !healthy,cfg.hadNotifications && !notifications)
     Scaffold(containerColor=MaterialTheme.colorScheme.background,
-        topBar={ Column {
-            TopAppBar(title={AppTitle(screen)},colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface),navigationIcon={if(screen==Screen.Setup && step>0)GlyphButton(R.string.common_back,ClimateGlyph.Back){step--} else if(!main && screen!=Screen.Setup)GlyphButton(R.string.common_back,ClimateGlyph.Back){vm.back()}},
-                actions={if(screen==Screen.Setup)Label(R.string.setup_step_meta,step+1,4,modifier=Modifier.padding(end=20.dp));if(screen==Screen.Home)Box {
-                    GlyphButton(R.string.home_action_change_command,ClimateGlyph.More){moreActions=true}
-                    DropdownMenu(moreActions,{moreActions=false}) {
-                        DropdownMenuItem(text={Label(R.string.home_action_change_command)},enabled=onEnabled,onClick={moreActions=false;setpoint=number(state.status?.acKnowledge?.lastCommand?.setpointC ?: if(state.settings?.settings?.season==CommonSeason.cool)27.0 else 22.0);dialog="set"})
-                        DropdownMenuItem(text={Label(R.string.home_sleep_now_action)},enabled=manualEnabled,onClick={moreActions=false;vm.session("sleep")})
-                    }
-                };if(screen in listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Away))GlyphButton(R.string.common_refresh,ClimateGlyph.Refresh,!state.busy){vm.refresh()}})
-            if(state.busy){val loadingLabel=stringResource(R.string.common_loading);LinearProgressIndicator(Modifier.fillMaxWidth().semantics{contentDescription=loadingLabel})}
-        } },bottomBar={if(main)Column {
-            NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainer,modifier=Modifier.heightIn(min=80.dp)) {
-                listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Settings).forEach { destination ->
-                    NavigationBarItem(selected=screen==destination,onClick={vm.open(destination)},icon={NavGlyph(destination)},label={Text(if(destination==Screen.Home)stringResource(R.string.nav_home) else navTitle(destination))})
-                }
-            }
-        }}) { padding ->
+        topBar={
+            if(screen!=Screen.Home)TopAppBar(title={AppTitle(screen)},navigationIcon={
+                if(screen==Screen.Setup && step>0)GlyphButton(R.string.common_back,ClimateGlyph.Back){step--}
+                else if(!main && screen!=Screen.Setup)GlyphButton(R.string.common_back,ClimateGlyph.Back){vm.back()}
+            },actions={if(screen==Screen.Setup)Label(R.string.setup_step_meta,step+1,4,modifier=Modifier.padding(end=20.dp))})
+        },bottomBar={if(main)BottomTabs(screen,vm::open)}) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            val banner = when {
-                localMessage!=null -> stringResource(localMessage!!)
-                state.authRequired -> stringResource(R.string.onboarding_token_invalid)
-                state.uncertainMutation -> stringResource(R.string.error_outcome_unknown)
-                state.errorCode!=null -> state.errorMessage ?: errorText(state.errorCode)
-                !state.connected && cfg.baseUrl.isNotEmpty() -> stringResource(R.string.strip_offline,localTime(state.updatedAt))
-                else -> null
+            if(main && cfg.setupComplete && strip!=null)WarningStrip(strip,vm::open)
+            if(!main) {
+                val message=localMessage?.let{stringResource(it)} ?: state.errorCode?.takeIf{it!="connection_failed"}?.let{state.errorMessage ?: errorText(it)}
+                if(message!=null)Text(message,Modifier.padding(horizontal=20.dp,vertical=8.dp))
             }
-            if(banner!=null)Box(Modifier.padding(horizontal=20.dp,vertical=8.dp)){Banner(banner,state.errorCode!=null || state.authRequired) {vm.localMessage.value=null;vm.refresh()}}
-            state.notice?.let { Label(when(it) {Notice.ACKNOWLEDGED->R.string.request_acknowledged;Notice.REQUEST_QUEUED->R.string.request_queued;Notice.FEEDBACK_SAVED->R.string.morning_saved;Notice.FEEDBACK_LOCAL->R.string.morning_saved_local;Notice.HOME_SAVED->R.string.home_saved;Notice.EXPORTED->R.string.export_done},modifier=Modifier.padding(16.dp).semantics { liveRegion=LiveRegionMode.Polite }) }
+            if(screen!=Screen.Home)state.notice?.let { Label(when(it) {Notice.ACKNOWLEDGED->R.string.request_acknowledged;Notice.REQUEST_QUEUED->R.string.request_queued;Notice.FEEDBACK_SAVED->R.string.morning_saved;Notice.FEEDBACK_LOCAL->R.string.morning_saved_local;Notice.HOME_SAVED->R.string.home_saved;Notice.EXPORTED->R.string.export_done},modifier=Modifier.padding(16.dp).semantics { liveRegion=LiveRegionMode.Polite }) }
             key(screen) {
+            val body:@Composable ()->Unit={
             if(screen==Screen.History)HistoryScreen(vm,state)
             else if(screen==Screen.Setup)SetupScreen(vm,state,cfg,step){step=it}
             else Column(Modifier.fillMaxSize().imePadding().then(if(screen==Screen.Diagnostics || screen==Screen.Away)Modifier else Modifier.verticalScroll(rememberScrollState()))) {
                 when(screen) {
-                    Screen.Home->HomeScreen(vm,state,cfg,now,healthy,{dialog="off"},{if(state.status?.control?.paused==true)vm.session("resume")else dialog="pause"})
-                    Screen.Trend->TrendScreen(vm,state)
+                    Screen.Home->HomeScreen(vm,state,now)
                     Screen.Settings,Screen.Permissions,Screen.Mode,Screen.Sleep,Screen.Comfort,Screen.Data,Screen.Weather->SettingsScreen(vm,state,cfg,screen)
                     Screen.Connection->ConnectionForm(vm,state,cfg)
                     Screen.HomeLocation->HomeLocationForm(vm,cfg)
@@ -144,21 +137,13 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
                 }
             }
             }
+            if(main || screen==Screen.Away)PullToRefreshBox(refreshing,vm::refresh,Modifier.fillMaxSize()){body()}
+            else body()
+            }
         }
     }
     if(dialog=="off") AlertDialog(onDismissRequest={dialog=null},title={Label(R.string.home_off_dialog_title)},
-        confirmButton={TextButton({dialog=null;vm.command(DesiredAcStatePower.off)}){Label(R.string.home_off_dialog_confirm)}},dismissButton={TextButton({dialog=null}){Label(R.string.common_cancel)}})
-    if(dialog=="pause") ModalBottomSheet(onDismissRequest={dialog=null}) {
-        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Label(R.string.home_pause_sheet_title)
-            Action(R.string.home_pause_1h){dialog=null;vm.session("pause",until=now.plusSeconds(3600))}
-            OutlinedButton({dialog=null;vm.session("pause",until=vm.pauseUntilMorning())},Modifier.fillMaxWidth().heightIn(min=48.dp)){Label(R.string.home_pause_until_wake,state.settings?.settings?.sleep?.end ?: stringResource(R.string.common_value_unknown))}
-            Action(R.string.home_pause_until_resume){dialog=null;vm.session("pause")}
-        }
-    }
-    if(dialog=="set") AlertDialog(onDismissRequest={dialog=null},title={Label(R.string.manual_set_title)},text={
-        Column {Label(R.string.manual_on_body);OutlinedTextField(setpoint,{setpoint=it},label={Label(R.string.manual_setpoint)},keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=KeyboardType.Decimal))}
-    },confirmButton={TextButton({val value=setpoint.toDoubleOrNull();if(value!=null && value in 16.0..30.0 && value*2==kotlin.math.floor(value*2)){dialog=null;vm.command(DesiredAcStatePower.on,value)}else vm.localMessage.value=R.string.error_invalid_request},enabled=onEnabled){Label(R.string.manual_send)}},dismissButton={TextButton({dialog=null}){Label(R.string.common_cancel)}})
+        confirmButton={TextButton({dialog=null;vm.stop()}){Label(R.string.home_off_dialog_confirm)}},dismissButton={TextButton({dialog=null}){Label(R.string.common_cancel)}})
 }
 
 @Composable fun errorText(code: String) = stringResource(when(code) {
@@ -173,7 +158,3 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
     command.mode==CommonSeason.heat->stringResource(R.string.command_heat,number(command.setpointC))
     else->stringResource(R.string.command_cool,number(command.setpointC))
 }
-@Composable fun resultText(result: CommonCommandResult?) = stringResource(when(result){
-    CommonCommandResult.api_accepted->R.string.history_badge_sent;CommonCommandResult.outcome_unknown->R.string.history_badge_unconfirmed;CommonCommandResult.failed_definite->R.string.history_badge_failed
-    CommonCommandResult.cancelled->R.string.history_command_cancelled;CommonCommandResult.prepared->R.string.history_command_prepared;CommonCommandResult.issuing->R.string.history_command_issuing;null->R.string.common_value_unknown
-})

@@ -35,25 +35,30 @@ private val demoNow=Instant.parse("2026-12-15T12:00:00Z")
 }
 @Composable private fun PreviewFrame(screen: Screen=Screen.Home,dark: Boolean=false,step:Int=0,content: @Composable ()->Unit) {
     RoomClimateTheme(dark=dark) {
-        Scaffold(topBar={TopAppBar(title={AppTitle(screen)},navigationIcon={
-                if(screen !in listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Settings) && (screen!=Screen.Setup || step>0))
+        Scaffold(topBar={if(screen!=Screen.Home)TopAppBar(title={AppTitle(screen)},navigationIcon={
+                if(screen !in listOf(Screen.Home,Screen.History,Screen.Settings) && (screen!=Screen.Setup || step>0))
                     GlyphButton(R.string.common_back,ClimateGlyph.Back){}
-            },actions={if(screen==Screen.Setup)Label(R.string.setup_step_meta,step+1,4,modifier=Modifier.padding(end=20.dp));if(screen==Screen.Home)IconButton({}){Glyph(ClimateGlyph.More)};if(screen in listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Away))IconButton({}){Glyph(ClimateGlyph.Refresh)}})},
-            bottomBar={Column{if(screen in listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Settings))NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainer){
-                listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Settings).forEach{destination->NavigationBarItem(screen==destination,{},icon={NavGlyph(destination)},label={Text(stringResource(if(destination==Screen.Home)R.string.nav_home else when(destination){Screen.Trend->R.string.nav_trends;Screen.History->R.string.nav_history;else->R.string.nav_settings}))})}
-            }}}){padding->Column(Modifier.fillMaxSize().padding(padding).then(if(screen in listOf(Screen.History,Screen.Setup,Screen.Diagnostics,Screen.Away))Modifier else Modifier.verticalScroll(rememberScrollState()))){content()}}
+            },actions={if(screen==Screen.Setup)Label(R.string.setup_step_meta,step+1,4,modifier=Modifier.padding(end=20.dp))})},
+            bottomBar={if(screen in tabs)BottomTabs(screen){}}){padding->Column(Modifier.fillMaxSize().padding(padding).then(if(screen in listOf(Screen.History,Screen.Setup,Screen.Diagnostics,Screen.Away))Modifier else Modifier.verticalScroll(rememberScrollState()))){content()}}
     }
 }
-@Composable private fun PreviewHome(state: ClimateState,dark: Boolean=false,at: Instant=demoNow) {
+@Composable private fun PreviewHome(state: ClimateState,dark: Boolean=false,at: Instant=demoNow,sending:Boolean=false,rejection:String?=null) {
     PreviewFrame(dark=dark){
-        if(!state.connected)Box(Modifier.padding(horizontal=20.dp,vertical=8.dp)){Banner(stringResource(R.string.strip_offline,localTime(state.updatedAt)))}
-        if(state.uncertainMutation)Box(Modifier.padding(horizontal=20.dp,vertical=8.dp)){Banner(stringResource(R.string.error_outcome_unknown))}
-        HomeContent(state,true,true,at,state.connected, {},{},{},{},{},{})}
+        warning(state,at,false,false)?.let{WarningStrip(it){}}
+        HomeContent(state,at,state.connected&&!sending,state.connected&&!sending,sending,rejection,{},{},{},{})
+    }
 }
+@Preview(name="Stopped",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonStoppedPreview(){
+    val s=sampleState()
+    val status=s.status!!
+    PreviewHome(s.copy(status=status.copy(acKnowledge=status.acKnowledge.copy(lastCommand=status.acKnowledge.lastCommand!!.copy(power=DesiredAcStatePower.off)))))
+}
+@Preview(name="Sending",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonSendingPreview(){PreviewHome(sampleState(),sending=true)}
+@Preview(name="Rejected",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonRejectedPreview(){PreviewHome(sampleState(),rejection="操作が混み合っています。少し待ってください。")}
 @Preview(name="Home",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonHomePreview(){PreviewHome(sampleState())}
 @Preview(name="Home large",widthDp=412,heightDp=915,fontScale=1.5f,locale="ja") @Composable fun CarbonLargePreview(){PreviewHome(sampleState())}
-@Preview(name="Offline",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonOfflinePreview(){PreviewHome(sampleState().copy(connected=false))}
-@Preview(name="Stale",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonStalePreview(){val s=sampleState();PreviewHome(s.copy(status=s.status!!.copy(sensor=s.status.sensor!!.copy(fetchedAt=utc(demoNow.minusSeconds(720))))))}
+@Preview(name="Offline",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonOfflinePreview(){PreviewHome(sampleState().copy(connected=false,connectionFailures=2))}
+@Preview(name="Stale",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonStalePreview(){val s=sampleState();PreviewHome(s.copy(status=s.status!!.copy(sensor=s.status.sensor!!.copy(fetchedAt=utc(demoNow.minusSeconds(1080))))))}
 @Preview(name="Paused",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonPausedPreview(){val s=sampleState();PreviewHome(s.copy(status=s.status!!.copy(control=s.status.control.copy(paused=true))))}
 @Preview(name="Away",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonAwayPreview(){val s=sampleState();PreviewHome(s.copy(status=s.status!!.copy(presence=s.status.presence.copy(observedState=CommonPresence.away),automationPermission=PresencePermission(false,null,null,null))))}
 @Preview(name="Sleep dark",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonSleepPreview(){SleepExample(true)}
@@ -67,7 +72,7 @@ private val demoNow=Instant.parse("2026-12-15T12:00:00Z")
     PreviewHome(s.copy(status=status.copy(sensor=status.sensor!!.copy(fetchedAt=utc(at.minusSeconds(60))),automationPermission=permission,presence=status.presence.copy(lastEvidence=status.presence.lastEvidence!!.copy(observedAt="2026-12-14T14:40:00Z"))),series=series),dark=dark,at=at)
 }
 @Preview(name="Unknown",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonUnknownPreview(){PreviewHome(sampleState().copy(uncertainMutation=true,unresolvedCommands=1))}
-@Preview(name="Trends",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonTrendPreview(){val s=sampleState();PreviewFrame(Screen.Trend){TrendContent(s,6){}}}
+@Preview(name="Trends",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonTrendPreview(){val s=sampleState();PreviewFrame(Screen.History){TrendContent(s,6){}}}
 @Preview(name="Settings",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonSettingsPreview(){val s=sampleState();PreviewFrame(Screen.Settings){SettingsOverview(s,LocalConfig(latitude=36.0,longitude=138.0),true,true,{})}}
 @Preview(name="Morning",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonMorningPreview(){val s=sampleRange(sampleState(),24);PreviewFrame(Screen.Morning){MorningContent(s,demoNow,{_,_,_->},{})}}
 @Preview(name="Diagnostics",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonDiagnosticsPreview(){val s=sampleState();PreviewFrame(Screen.Diagnostics){DiagnosticsContent(s,LocalConfig(),0,true,true,{})}}
@@ -75,8 +80,8 @@ private val demoNow=Instant.parse("2026-12-15T12:00:00Z")
 @Preview(name="Setup",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonSetupPreview(){PreviewFrame(Screen.Setup,step=3){SettingsEditor(sampleState(),Screen.Setup,{}){_,_->}}}
 
 @Preview(name="History",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonHistoryPreview(){val s=sampleState();PreviewFrame(Screen.History){HistoryContent(s,{},{},{},demoNow)}}
-@Preview(name="Trends 24h",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonDayPreview(){val s=sampleState();PreviewFrame(Screen.Trend){TrendContent(sampleRange(s,24),24){}}}
-@Preview(name="Trends 7d",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonWeekPreview(){val s=sampleState();PreviewFrame(Screen.Trend){TrendContent(sampleRange(s,168),168){}}}
+@Preview(name="Trends 24h",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonDayPreview(){val s=sampleState();PreviewFrame(Screen.History){TrendContent(sampleRange(s,24),24){}}}
+@Preview(name="Trends 7d",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonWeekPreview(){val s=sampleState();PreviewFrame(Screen.History){TrendContent(sampleRange(s,168),168){}}}
 
 private fun sampleRange(state: ClimateState,hours: Int): ClimateState {
     val minutes=if(hours>24)60 else 15
@@ -102,7 +107,7 @@ private fun sampleRange(state: ClimateState,hours: Int): ClimateState {
 @Preview(name="HomeDark",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonHomeDarkPreview(){PreviewHome(sampleState(),true)}
 @Preview(name="SleepLight",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonSleepLightPreview(){SleepExample(false)}
 @Preview(name="SettingsDark",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonSettingsDarkPreview(){PreviewFrame(Screen.Settings,true){SettingsOverview(sampleState(),LocalConfig(),false,false,{})}}
-@Preview(name="TrendsDark",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonTrendsDarkPreview(){PreviewFrame(Screen.Trend,true){TrendContent(sampleState(),6){}}}
+@Preview(name="TrendsDark",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonTrendsDarkPreview(){PreviewFrame(Screen.History,true){TrendContent(sampleState(),6){}}}
 @Preview(name="HistoryDark",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonHistoryDarkPreview(){PreviewFrame(Screen.History,true){HistoryContent(sampleState(),{},{},{},demoNow)}}
 @Preview(name="Small",widthDp=320,heightDp=640,locale="ja") @Composable fun CarbonSmallPreview(){PreviewHome(sampleState())}
-@Preview(name="Missing",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonMissingPreview(){PreviewFrame{HomeContent(sampleState(),false,true,demoNow,true,{},{},{},{},{},{})}}
+@Preview(name="Missing",widthDp=412,heightDp=915,locale="ja") @Composable fun CarbonMissingPreview(){PreviewHome(ClimateState())}

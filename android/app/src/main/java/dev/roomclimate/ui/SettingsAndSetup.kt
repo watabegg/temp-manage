@@ -245,7 +245,7 @@ fun modeLabel(mode: CommonMode?) = when(mode){CommonMode.auto->R.string.settings
 
 @Composable fun Confirm(title:Int,dismiss:()->Unit,confirm:()->Unit) {
     AlertDialog(onDismissRequest=dismiss,title={Label(title)},
-        confirmButton={TextButton(confirm){Label(R.string.confirm)}},
+        confirmButton={TextButton(confirm){Label(if(title==R.string.start_auto)R.string.armed_label else R.string.confirm)}},
         dismissButton={TextButton(dismiss){Label(R.string.common_cancel)}})
 }
 @Composable fun ModeEditor(state:ClimateState,enabled:Boolean,save:(CommonMode,Boolean)->Unit) {
@@ -287,7 +287,13 @@ fun modeLabel(mode: CommonMode?) = when(mode){CommonMode.auto->R.string.settings
     val healthy by vm.healthy.collectAsStateWithLifecycle()
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)vm.export(context,uri)}
     when(screen) {
-        Screen.Comfort,Screen.Sleep->SettingsEditor(state,screen,{vm.localMessage.value=R.string.error_invalid_request}){values,version->vm.saveSettings(values,version){vm.back()}}
+        Screen.Comfort,Screen.Sleep->{
+            SettingsEditor(state,screen,{vm.localMessage.value=R.string.error_invalid_request}){values,version->vm.saveSettings(values,version){vm.back()}}
+            if(screen==Screen.Sleep && state.settings?.settings?.sleep?.allowPresenceExtension==true)
+                Box(Modifier.padding(horizontal=20.dp)) {
+                    Action(R.string.home_sleep_now_action,manualEnabled(state,vm)){vm.session("sleep")}
+                }
+        }
         Screen.Permissions->{
             Permissions(vm)
             val confirmed=state.settings

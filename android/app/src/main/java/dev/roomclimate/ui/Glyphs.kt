@@ -30,8 +30,7 @@ enum class ClimateGlyph(val drawable: Int) {
 }
 @Composable fun NavGlyph(screen: Screen) = Glyph(when(screen) {
     Screen.Home -> ClimateGlyph.Home
-    Screen.Trend -> ClimateGlyph.Trend
-    Screen.History -> ClimateGlyph.History
+    Screen.History -> ClimateGlyph.Trend
     else -> ClimateGlyph.Settings
 })
 

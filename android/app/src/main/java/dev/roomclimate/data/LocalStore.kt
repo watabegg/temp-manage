@@ -11,7 +11,8 @@ import java.io.File
 // Every item, including coordinates, epoch, FID and outbox, lives in noBackupFilesDir.
 data class LocalConfig(val baseUrl: String = "", val latitude: Double? = null, val longitude: Double? = null,
                        val innerM: Float = 150f, val outerM: Float = 300f, val setupComplete: Boolean = false,
-                       val fid: String? = null, val pushRegistered: Boolean = false, val registrationGeneration:Long=0) {
+                       val fid: String? = null, val pushRegistered: Boolean = false, val registrationGeneration:Long=0,
+                       val hadLocation:Boolean=false, val hadNotifications:Boolean=false) {
     val homeConfigured get() = latitude != null && longitude != null
 }
 class ConfigStore(context: Context) {
@@ -20,8 +21,16 @@ class ConfigStore(context: Context) {
     private val inner = floatPreferencesKey("inner"); private val outer = floatPreferencesKey("outer")
     private val generation=longPreferencesKey("registration_generation")
     private val setup = booleanPreferencesKey("setup"); private val fid = stringPreferencesKey("fid"); private val registered = booleanPreferencesKey("push_registered")
+    private val locationGranted=booleanPreferencesKey("location_granted")
+    private val notificationsGranted=booleanPreferencesKey("notifications_granted")
+    suspend fun rememberPermissions(location:Boolean, notifications:Boolean) {
+        store.edit {
+            if(location)it[locationGranted]=true
+            if(notifications)it[notificationsGranted]=true
+        }
+    }
     val flow: Flow<LocalConfig> = store.data.catch { emit(emptyPreferences()) }.map { p ->
-        LocalConfig(p[url] ?: "", p[lat], p[lon], p[inner] ?: 150f, p[outer] ?: 300f, p[setup] ?: false, p[fid], p[registered] ?: false,p[generation] ?: 0)
+        LocalConfig(p[url] ?: "", p[lat], p[lon], p[inner] ?: 150f, p[outer] ?: 300f, p[setup] ?: false, p[fid], p[registered] ?: false,p[generation] ?: 0,p[locationGranted]==true,p[notificationsGranted]==true)
     }
     suspend fun current() = flow.first()
     suspend fun connection(value: String) { store.edit { it[url] = value; it[registered] = false } }

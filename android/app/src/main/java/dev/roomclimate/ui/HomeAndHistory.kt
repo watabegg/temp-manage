@@ -18,105 +18,12 @@ import dev.roomclimate.R
 import dev.roomclimate.data.*
 import java.time.Instant
 
-@Composable fun HomeScreen(vm: ClimateViewModel,state: ClimateState,cfg: LocalConfig,now: Instant,healthy: Boolean,onOff: ()->Unit,onPause: ()->Unit) {
-    HomeContent(state,cfg.homeConfigured,healthy,now,manualEnabled(state,vm),onOff,onPause,
-        {vm.open(Screen.Trend)},{vm.open(Screen.History)},{vm.reconcile()},{vm.open(if(cfg.homeConfigured)Screen.Permissions else Screen.HomeLocation)})
-}
-@Composable fun HomeContent(state: ClimateState,configured: Boolean,healthy: Boolean,now: Instant,manualEnabled: Boolean,
-    onOff: ()->Unit,onPause: ()->Unit,onTrend: ()->Unit,onHistory: ()->Unit,onResult: ()->Unit,onSettings: ()->Unit) {
-    val status=state.status
-    val view=homePresentation(state,configured,healthy,now)
-    Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        if(view.staleSensor && status?.sensor!=null)Banner(stringResource(R.string.strip_sensor_stale,sensorAgeMinutes(status.sensor.fetchedAt,now)),true)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            SmallLabel(R.string.home_indoor_label)
-            Column(horizontalAlignment=Alignment.End) {
-                Text(sensorAgeText(status?.sensor?.fetchedAt,now,view.cached),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                status?.sensor?.let{MeasurementTime(it.measuredAt)}
-            }
-        }
-        FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            val readingColor=if(view.cached||view.staleSensor)MaterialTheme.colorScheme.onSurface.copy(alpha=.5f)else MaterialTheme.colorScheme.onSurface
-            Row(verticalAlignment=Alignment.Bottom) {
-                Text(number(status?.sensor?.temperatureC),style=MaterialTheme.typography.displayMedium,color=readingColor)
-                Text(stringResource(R.string.common_unit_celsius),style=MaterialTheme.typography.titleMedium,color=readingColor,modifier=Modifier.padding(bottom=6.dp))
-            }
-            Row(horizontalArrangement=Arrangement.spacedBy(20.dp)) {
-                Reading(R.string.home_humidity_label,number(status?.sensor?.relativeHumidityPct),R.string.common_unit_percent,readingColor)
-                Outdoor(status?.weather,now,readingColor)
-            }
-        }
-        Column(Modifier.fillMaxWidth().clickable(onClick=onTrend).semantics { role=Role.Button },verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                state.settings?.settings?.let {settings->comfortBand(settings,now).let{band->SmallLabel(if(sleepWindow(now,settings.sleep.start,settings.sleep.end)!=null)R.string.home_band_sleep else R.string.home_band_day,number(band.minC),number(band.maxC))}}
-                SmallLabel(R.string.home_chart_window_6h)
-            }
-            val series=state.series?.let {sixHourSeries(it)}
-            if(series==null)SmallLabel(R.string.trends_empty)else ClimatePlot(series,state.settings?.settings,state.events,mini=true)
-        }
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                SmallLabel(R.string.home_auto_label)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    val title=when {
-                        view.cached && view.expiresAt!=null -> stringResource(R.string.home_auto_as_of,state.updatedAt?.let{chartTime(it)} ?: stringResource(R.string.common_value_unknown))
-                        view.expiresAt!=null -> stringResource(view.title,chartTime(view.expiresAt))
-                        else -> stringResource(view.title)
-                    }
-                    Text(title,style=MaterialTheme.typography.titleSmall)
-                    view.note?.let{SmallLabel(it)}
-                    if(status?.control?.paused==true)SmallLabel(if(status.control.pausedUntil==null)R.string.home_auto_paused_until_resume else R.string.home_auto_paused_until,status.control.pausedUntil?.let{chartTime(it)} ?: "")
-                }
-                val evidence=status?.presence?.lastEvidence
-                if(configured && evidence==null)SmallLabel(R.string.home_presence_unknown) else if(configured && evidence!=null)SmallLabel(when(status.presence.observedState) {
-                    CommonPresence.home->R.string.home_presence_home
-                    CommonPresence.leaving->R.string.home_presence_leaving
-                    CommonPresence.away->R.string.home_presence_away
-                    else->R.string.home_presence_unknown
-                },chartTime(evidence.observedAt))
-            }
-            if(!configured || !healthy)TextButton(onSettings){Label(if(!configured)R.string.setup_home_heading else R.string.common_open_settings)}
-            else if(view.title!=R.string.home_auto_away) {
-                if(status?.control?.paused==true)Button(onPause,enabled=manualEnabled,shape=MaterialTheme.shapes.medium,modifier=Modifier.heightIn(min=48.dp)){Label(R.string.home_action_resume)}
-                else FilledTonalButton(onPause,enabled=manualEnabled,shape=MaterialTheme.shapes.medium,modifier=Modifier.heightIn(min=48.dp)){Label(R.string.home_action_pause)}
-            }
-        }
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                SmallLabel(R.string.home_last_command)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text(commandText(status?.acKnowledge?.lastCommand),style=MaterialTheme.typography.titleSmall)
-                    status?.acKnowledge?.lastCommandAt?.let{Text(chartTime(it),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                }
-                SmallLabel(R.string.home_running_unknown)
-            }
-            if(view.uncertain)TextButton(onResult,enabled=state.connected&&!state.busy){Label(R.string.common_check_result)}
-            else OutlinedButton(onOff,enabled=manualEnabled,shape=MaterialTheme.shapes.medium,modifier=Modifier.heightIn(min=48.dp)){Label(R.string.home_action_off)}
-        }
-        HorizontalDivider()
-        Column {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                SmallLabel(R.string.home_recent_title)
-                TextButton(onHistory,contentPadding=PaddingValues(0.dp)){Label(R.string.home_recent_all);Glyph(ClimateGlyph.Next,Modifier.size(16.dp))}
-            }
-            val recent=recentEvents(state.events)
-            if(recent.isEmpty())SmallLabel(R.string.home_recent_empty)
-            recent.forEach {event->EventRow(event,compact=true,onClick=onHistory);HorizontalDivider()}
-        }
-    }
-}
 fun sensorAgeMinutes(fetchedAt: String,now: Instant) = (java.time.Duration.between(Instant.parse(fetchedAt),now).seconds.coerceAtLeast(0)/60).toString()
 @Composable fun sensorAgeText(fetchedAt: String?,now: Instant,cached: Boolean): String = when {
     fetchedAt==null -> stringResource(R.string.home_age_never)
     cached -> stringResource(R.string.home_age_at_time,chartTime(fetchedAt))
     sensorAgeMinutes(fetchedAt,now)=="0" -> stringResource(R.string.home_age_just_now)
     else -> stringResource(R.string.home_age_minutes,sensorAgeMinutes(fetchedAt,now))
-}
-fun sixHourSeries(series: SeriesResponse): SeriesResponse {
-    val from=Instant.parse(series.to).minusSeconds(6*3600)
-    return series.copy(from=utc(maxOf(Instant.parse(series.from),from)),points=series.points.filter{Instant.parse(it.at)>=from})
 }
 @Composable private fun Reading(key: Int,value: String,unit: Int,color: androidx.compose.ui.graphics.Color) {
     Column(Modifier.semantics(mergeDescendants=true){}) {
@@ -132,18 +39,18 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
 
 @Composable fun HistoryScreen(vm: ClimateViewModel,state: ClimateState) {
     val now by vm.now.collectAsStateWithLifecycle()
-    HistoryContent(state,{vm.selectedEvent.value=it;vm.open(Screen.Detail)},{vm.events(true)},{vm.reconcile(it)},now)
+    HistoryContent(state,{vm.selectedEvent.value=it;vm.open(Screen.Detail)},{vm.events(true)},{vm.reconcile(it)},now){TrendScreen(vm,state)}
 }
-@Composable fun HistoryContent(state: ClimateState,onEvent: (EventsItem)->Unit,onMore: ()->Unit,onResult: (String)->Unit,now: Instant=Instant.now()) {
+@Composable fun HistoryContent(state: ClimateState,onEvent: (EventsItem)->Unit,onMore: ()->Unit,onResult: (String)->Unit,now: Instant=Instant.now(),graph:@Composable ()->Unit={TrendContent(state,6){}}) {
     var filter by remember{mutableIntStateOf(0)}
     val tabs=listOf(R.string.history_filter_all,R.string.history_filter_commands,R.string.history_filter_holds,R.string.history_filter_notifications)
     val filtered=historyEvents(state.events,filter)
-    Column(Modifier.fillMaxWidth()) {
-        FlowRow(Modifier.padding(horizontal=20.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { graph();HorizontalDivider() }
+        item { FlowRow(Modifier.padding(horizontal=20.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             tabs.forEachIndexed {i,key->FilterChip(filter==i,{filter=i},label={Label(key)},shape=MaterialTheme.shapes.small)}
-        }
-        if(filtered.isEmpty())Text(stringResource(R.string.history_empty),Modifier.padding(20.dp))
-        LazyColumn {
+        } }
+        if(filtered.isEmpty())item { Text(stringResource(R.string.history_empty),Modifier.padding(20.dp)) }
             val zone=java.time.ZoneId.of("Asia/Tokyo")
             val today=now.atZone(zone).toLocalDate()
             filtered.groupBy{Instant.parse(eventTime(it)).atZone(zone).toLocalDate()}.forEach { (day,events)->
@@ -161,7 +68,6 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
                 }
             }
             if(state.nextCursor!=null)item{TextButton(onMore,Modifier.fillMaxWidth().heightIn(min=48.dp)){Label(R.string.action_more)}}
-        }
     }
 }
 @Composable fun eventTitle(event: EventsItem): String = when(event) {
@@ -176,7 +82,7 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
         else -> R.string.command_automatic
     })
     is EventsItem.Decision -> event.data.gateReason()?.let{stringResource(it)} ?: event.data.reasonJa
-    is EventsItem.Notification -> stringResource(notificationResult(event.data.status,event.data.ackAt))
+    is EventsItem.Notification -> event.data.messageJa
 }
 @Composable fun EventRow(event: EventsItem,compact: Boolean=false,onClick: ()->Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min=if(compact)48.dp else 64.dp).clickable(onClick=onClick).padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=if(compact)Alignment.CenterVertically else Alignment.Top) {
@@ -186,13 +92,8 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
             if(event is EventsItem.Command || (!compact && event is EventsItem.Decision))
                 Text(eventReason(event),maxLines=if(compact)1 else 2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val unconfirmed=event is EventsItem.Command && event.data.result==CommonCommandResult.outcome_unknown
-        val badge=when(event) {
-            is EventsItem.Command -> resultText(event.data.result)
-            is EventsItem.Decision -> stringResource(if(event.data.action==EventsDecisionAction.hold)R.string.history_badge_hold else R.string.history_badge_unconfirmed)
-            is EventsItem.Notification -> eventReason(event)
-        }
-        if(event !is EventsItem.Decision || event.data.action!=EventsDecisionAction.hold)Text(badge,Modifier.background(if(unconfirmed)MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainer,MaterialTheme.shapes.extraSmall).padding(horizontal=8.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall,color=if(unconfirmed)MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+        if(event is EventsItem.Command && event.data.result==CommonCommandResult.failed_definite)
+            Text(stringResource(R.string.history_badge_failed),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall)
     }
 }
 @Composable fun EventSummary(event: EventsItem,showTime: Boolean=true) {
@@ -208,7 +109,7 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
             .firstOrNull{it.data.notificationId==selected.data.notificationId} ?: selected else selected
         Section(R.string.history_detail_result){
             EventSummary(latest)
-            if(latest is EventsItem.Command)Text(resultText(latest.data.result))
+            if(latest is EventsItem.Command && latest.data.result==CommonCommandResult.failed_definite)Label(R.string.history_badge_failed)
         }
         latest.decision(state.events)?.let { decision ->
             Section(R.string.history_detail_context) {
@@ -216,7 +117,6 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
                 decision.temperatureC?.let { KeyValue(R.string.trends_indoor_label,stringResource(R.string.trends_temp_value,number(it))) }
                 decision.band?.let { Label(R.string.home_band_day,number(it.minC),number(it.maxC)) }
                 decision.sensorAgeMs?.let { SmallLabel(R.string.history_age,it/60000) }
-                decision.executable?.let{SmallLabel(if(it)R.string.decision_executable else R.string.decision_blocked)}
             }
         }
         if(latest is EventsItem.Command && latest.data.decisionId!=null && latest.decision(state.events)==null && state.nextCursor!=null)

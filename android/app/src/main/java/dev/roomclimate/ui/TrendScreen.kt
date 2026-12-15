@@ -33,12 +33,13 @@ fun comfortBand(settings: SettingsValues, at: Instant): SettingsBand {
         CommonSeason.cool -> if(asleep)settings.comfortBands.cool.sleep else settings.comfortBands.cool.day
     }
 }
-@Composable fun Segments(labels: List<Int>, selected: Int, onSelect: (Int)->Unit) {
+@Composable fun Segments(labels: List<Int>, selected: Int, enabled:Boolean=true, onSelect: (Int)->Unit) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer,MaterialTheme.shapes.medium).padding(3.dp),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
         labels.forEachIndexed { i,key ->
             TextButton({onSelect(i)},Modifier.weight(1f).heightIn(min=48.dp).semantics { this.selected=selected==i;role=Role.Tab },
-                shape=MaterialTheme.shapes.extraSmall,contentPadding=PaddingValues(4.dp),
-                colors=ButtonDefaults.textButtonColors(containerColor=if(selected==i)MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,contentColor=MaterialTheme.colorScheme.onSurface)) {Label(key)}
+                enabled=enabled,shape=MaterialTheme.shapes.extraSmall,contentPadding=PaddingValues(4.dp),
+                colors=ButtonDefaults.textButtonColors(containerColor=if(selected==i)MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    contentColor=if(selected==i)MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)) {Label(key)}
         }
     }
 }
@@ -52,22 +53,15 @@ fun comfortBand(settings: SettingsValues, at: Instant): SettingsBand {
         val series=state.series
         if(series==null || series.points.isEmpty()) {Label(R.string.trends_empty);return@Column}
         val markers=state.trend?.items ?: state.events
-        state.status?.sensor?.let {
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                SmallLabel(R.string.home_age_at_time,localTime(it.fetchedAt))
-                MeasurementTime(it.measuredAt)
-            }
-        }
-        listOf(0,2,1).forEach {panel->
-            if(panel>0)HorizontalDivider()
-            ClimatePlot(series,state.settings?.settings,markers,panel,hours==168)
-        }
+        var metric by remember { mutableIntStateOf(0) }
+        Segments(listOf(R.string.trends_indoor_label,R.string.trends_humidity_label,R.string.trends_outdoor_label),metric){metric=it}
+        ClimatePlot(series,state.settings?.settings,markers,listOf(0,2,1)[metric],hours==168)
         Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
-            SmallLabel(R.string.trends_legend_band)
+            if(metric==0)SmallLabel(R.string.trends_legend_band)
             SmallLabel(if(state.trend?.partial==false)R.string.trends_legend_commands else R.string.partial_commands,commandsInRange(markers,series).size)
             SmallLabel(R.string.trends_legend_gap)
         }
-        state.seriesUpdatedAt?.let{SmallLabel(R.string.trends_updated_at,chartTime(it))}
+
     }
 }
 fun commandsInRange(events: List<EventsItem>,series: SeriesResponse) = events.filterIsInstance<EventsItem.Command>().filter {

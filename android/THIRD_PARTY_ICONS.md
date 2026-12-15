@@ -14,3 +14,11 @@ Google, [Apache-2.0](app/src/main/assets/material-symbols-LICENSE.txt). 24px, we
 - [location_on](https://github.com/google/material-design-icons/blob/master/symbols/android/location_on/materialsymbolsrounded/location_on_24px.xml)
 - [my_location](https://github.com/google/material-design-icons/blob/master/symbols/android/my_location/materialsymbolsrounded/my_location_24px.xml)
 - [thermostat](https://github.com/google/material-design-icons/blob/master/symbols/android/thermostat/materialsymbolsrounded/thermostat_24px.xml)
+
+## Bottom navigation
+
+Home, Records and Settings reuse Google's Material Symbols Rounded
+[home](https://github.com/google/material-design-icons/blob/master/symbols/android/home/materialsymbolsrounded/home_24px.xml),
+[monitoring](https://github.com/google/material-design-icons/blob/master/symbols/android/monitoring/materialsymbolsrounded/monitoring_24px.xml)
+and [settings](https://github.com/google/material-design-icons/blob/master/symbols/android/settings/materialsymbolsrounded/settings_24px.xml).
+The temperature stepper uses text characters − and ＋.

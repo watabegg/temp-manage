@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.*
 import java.time.*
 
 @Suppress("EnumEntryName")
-enum class Screen { Home, Trend, History, Settings, Setup, Diagnostics, Morning, Away, Detail, Connection, HomeLocation, Licenses, Permissions, Comfort, Sleep, Mode, Weather, Data }
+enum class Screen { Home, History, Settings, Setup, Diagnostics, Morning, Away, Detail, Connection, HomeLocation, Licenses, Permissions, Comfort, Sleep, Mode, Weather, Data }
 class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     val repository=graph.repository
     val state=repository.state
@@ -34,23 +34,21 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     val rangeHours=MutableStateFlow(6)
     val now=MutableStateFlow(graph.clock.wallNow())
     private var observedSetup=false
-    init {
-        viewModelScope.launch(Dispatchers.IO) {
+    private val cacheLoaded=viewModelScope.launch(Dispatchers.IO) {
             repository.loadCache()
             val c=graph.config.current()
             if(!c.setupComplete && !observedSetup)screen.value=Screen.Setup
-            if(c.baseUrl.isNotEmpty() && screen.value==Screen.Home) {repository.refresh();if(screen.value==Screen.Home)repository.loadSeries(6);repository.loadEvents()}
-        }
+    }
+    init {
         viewModelScope.launch { while(true) { now.value=repository.estimatedServerNow() ?: graph.clock.wallNow();delay(30_000) } }
     }
     fun open(value: Screen) {
         repository.clearNotice()
+        rejection.value=null
         localMessage.value=null
         observedSetup=true
         screen.value=value
-        if(value==Screen.Home)viewModelScope.launch(Dispatchers.IO){repository.loadSeries(6);repository.loadEvents()}
-        if(value==Screen.Trend)series(rangeHours.value)
-        if(value==Screen.History)events()
+        if(value==Screen.History) { series(rangeHours.value);events() }
         if(value==Screen.Morning)viewModelScope.launch(Dispatchers.IO){repository.loadSeries(24)}
     }
     fun notification(episode: String?) {
@@ -63,8 +61,14 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     fun foreground(context: Context) {
         precise.value=graph.presence.precise();healthy.value=graph.presence.healthy();notifications.value=ClimateNotifications.permitted(context)
         viewModelScope.launch(Dispatchers.IO) {
+            cacheLoaded.join()
+            graph.config.rememberPermissions(healthy.value,notifications.value)
             ClimateWork.reconcile(context)
-            if(graph.config.current().baseUrl.isNotEmpty())repository.refresh()
+            if(graph.config.current().baseUrl.isNotEmpty()) {
+                repository.refresh()
+                val knowledge=state.value.status?.acKnowledge
+                if(knowledge?.lastCommand!=null && knowledge.lastCommandResult!=CommonCommandResult.api_accepted) repository.loadEvents()
+            }
             pendingEvents.value=graph.db.dao().pendingCount()
         }
         ClimateNotifications.register(context)
@@ -78,12 +82,11 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
                 repository.refresh()
                 when(screen.value) {
                     Screen.Away->repository.loadSeries(1)
-                    Screen.Home->repository.loadSeries(6)
                     Screen.Morning->repository.loadSeries(24)
-                    Screen.Trend->repository.loadSeries(rangeHours.value,true)
+                    Screen.History->repository.loadSeries(rangeHours.value,true)
                     else->Unit
                 }
-                if(screen.value in listOf(Screen.Home,Screen.Trend,Screen.History,Screen.Away))repository.loadEvents()
+                if(screen.value in listOf(Screen.History,Screen.Away))repository.loadEvents()
             } finally {if(generation==refreshGeneration)refreshing.value=false}
         }
     }
@@ -94,14 +97,11 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
         }
     }
     fun session(action: String,mode: CommonMode?=null,armed: Boolean=false,until: Instant?=null) {
-        viewModelScope.launch(Dispatchers.IO) { repository.session(action,mode,armed,until) }
-    }
-    fun pauseUntilMorning(): Instant {
-        val current=now.value.atZone(ZoneId.of("Asia/Tokyo"))
-        val wake=LocalTime.parse(state.value.settings?.settings?.sleep?.end ?: "08:00")
-        var result=current.toLocalDate().atTime(wake).atZone(current.zone).toInstant()
-        if(result<=now.value)result=result.plusSeconds(86400)
-        return minOf(result,now.value.plusSeconds(86400))
+        rejection.value=null
+        viewModelScope.launch(Dispatchers.IO) {
+            if(repository.session(action,mode,armed,until)==null && action in listOf("pause","resume"))
+                rejection.value=state.value.errorMessage ?: graph.context.getString(R.string.error_send_failed)
+        }
     }
     fun saveSettings(values: SettingsValues,expectedVersion: Long,done: ()->Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) { if(repository.settings(values,expectedVersion)!=null) withContext(Dispatchers.Main){done()} }
@@ -113,7 +113,36 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
                 withContext(Dispatchers.Main){back()}
         }
     }
-    fun command(power: DesiredAcStatePower,setpoint: Double?=null) {localMessage.value=null;viewModelScope.launch(Dispatchers.IO){ repository.command(power,setpoint) }}
+    val sending=MutableStateFlow(false)
+    val rejection=MutableStateFlow<String?>(null)
+    private val adjustment=TemperatureAdjustment(viewModelScope)
+    fun adjust(desired: DesiredAcState) {
+        adjustment.cancel()
+        val before=state.value.lastAccepted()
+        if(before?.power!=DesiredAcStatePower.on || desired.setpointC==before.setpointC)return
+        adjustment.schedule {
+            if(state.value.lastAccepted()==before) send(desired)
+        }
+    }
+    fun send(desired: DesiredAcState) {
+        adjustment.cancel()
+        if(sending.value)return
+        sending.value=true
+        rejection.value=null
+        viewModelScope.launch {
+            try {
+                val ack=withContext(Dispatchers.IO) { repository.command(desired.power,desired.setpointC,desired.mode) }
+                rejection.value=when(ack?.result) {
+                    CommonCommandResult.api_accepted -> null
+                    null -> state.value.errorMessage ?: graph.context.getString(R.string.error_send_failed)
+                    else -> ack.messageJa
+                }
+            } finally { sending.value=false }
+        }
+    }
+    fun stop() {
+        send((state.value.lastAccepted() ?: DesiredAcState(DesiredAcStatePower.off,CommonSeason.heat,22.0,DesiredAcStateFan.auto)).copy(power=DesiredAcStatePower.off))
+    }
     fun reconcile(commandId: String?=null) {viewModelScope.launch(Dispatchers.IO){
         val target=commandId ?: state.value.command?.takeIf{it.result==CommonCommandResult.outcome_unknown}?.commandId
         if(target!=null)repository.checkCommandResult(target)else repository.reconcileCommands()
@@ -167,6 +196,19 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
                 }
                 localMessage.value=R.string.export_done
             } catch(e: Exception){if(e is CancellationException)throw e;localMessage.value=R.string.export_failed}
+        }
+    }
+}
+
+internal class TemperatureAdjustment(private val scope: CoroutineScope) {
+    private var pending: Job?=null
+    fun cancel() { pending?.cancel() }
+    fun schedule(send:()->Unit) {
+        cancel()
+        pending=scope.launch {
+            delay(1500)
+            pending=null
+            send()
         }
     }
 }

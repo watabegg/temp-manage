@@ -1,9 +1,9 @@
 <resources>
     <string name="debug_title">開発用: 在宅観測の注入</string>
     <string name="debug_warning">ステージング接続で使用してください。注入した観測をサーバーに送ります。実地の位置検知の検証にはなりません。</string>
-    <string name="debug_home">在宅を注入</string>
-    <string name="debug_leaving">離脱を注入</string>
-    <string name="debug_away">外出を注入</string>
-    <string name="debug_unknown">不明を注入</string>
+    <string name="debug_home">在宅を注入する</string>
+    <string name="debug_leaving">離脱を注入する</string>
+    <string name="debug_away">外出を注入する</string>
+    <string name="debug_unknown">不明を注入する</string>
     <string name="debug_inject">注入する</string>
 </resources>
