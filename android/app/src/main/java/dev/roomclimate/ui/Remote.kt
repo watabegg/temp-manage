@@ -66,7 +66,7 @@ fun warning(state:ClimateState,now:Instant,locationLost:Boolean,notificationsLos
     val initial=last?.takeIf{it.power==DesiredAcStatePower.on}?.mode ?: season
     var mode by remember(last,season,rejection) { mutableStateOf(initial) }
     var temperature by remember(last,season,rejection) {
-        mutableDoubleStateOf(last?.takeIf{it.mode==initial}?.setpointC ?: if(initial==CommonSeason.heat)22.0 else 27.0)
+        mutableDoubleStateOf(Math.round(last?.takeIf{it.mode==initial}?.setpointC ?: if(initial==CommonSeason.heat)22.0 else 27.0).toDouble().coerceIn(AC_MIN_C,AC_MAX_C))
     }
     fun desired()=DesiredAcState(DesiredAcStatePower.on,mode,temperature,DesiredAcStateFan.auto)
     val editable=!sending && if(running)onEnabled else !state.busy && state.settings!=null
@@ -104,12 +104,12 @@ fun warning(state:ClimateState,now:Instant,locationLost:Boolean,notificationsLos
                 }
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     fun step(delta:Double) {
-                        temperature+=delta
+                        temperature=(temperature+delta).coerceIn(AC_MIN_C,AC_MAX_C)
                         if(running)adjust(desired())
                     }
-                    StepButton("−",R.string.lower,editable && temperature>16){step(-.5)}
+                    StepButton("−",R.string.lower,editable && temperature>AC_MIN_C){step(-AC_STEP_C)}
                     Text(number(temperature)+"℃",style=type.headlineLarge,fontSize=32.sp,lineHeight=40.sp)
-                    StepButton("＋",R.string.raise,editable && temperature<30){step(.5)}
+                    StepButton("＋",R.string.raise,editable && temperature<AC_MAX_C){step(AC_STEP_C)}
                 }
                 Button({send(if(running)desired().copy(power=DesiredAcStatePower.off) else desired())},
                     enabled=!sending && if(running)enabled else onEnabled,
@@ -144,3 +144,7 @@ fun warning(state:ClimateState,now:Instant,locationLost:Boolean,notificationsLos
         onClick { if(enabled)step();enabled }
     },enabled=enabled) { Text(symbol,fontSize=26.sp) }
 }
+// The AC accepts whole degrees only (SwitchBot IR setAll); keep in step with the Workers AC_MIN_C/AC_MAX_C/AC_STEP_C.
+private const val AC_MIN_C=16.0
+private const val AC_MAX_C=30.0
+private const val AC_STEP_C=1.0

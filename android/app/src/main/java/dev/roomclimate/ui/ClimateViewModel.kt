@@ -117,7 +117,14 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     val sending=MutableStateFlow(false)
     val rejection=MutableStateFlow<String?>(null)
     private val adjustment=TemperatureAdjustment(viewModelScope)
+    private var rejectionClear: kotlinx.coroutines.Job?=null
+    private fun reject(message: String?) {
+        rejectionClear?.cancel()
+        rejection.value=message
+        if(message!=null) rejectionClear=viewModelScope.launch { kotlinx.coroutines.delay(5000);if(rejection.value==message)rejection.value=null }
+    }
     fun adjust(desired: DesiredAcState) {
+        rejection.value=null
         adjustment.cancel()
         val before=state.value.lastAccepted()
         if(before?.power!=DesiredAcStatePower.on || desired.setpointC==before.setpointC)return
@@ -133,11 +140,11 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
         viewModelScope.launch {
             try {
                 val ack=withContext(Dispatchers.IO) { repository.command(desired.power,desired.setpointC,desired.mode) }
-                rejection.value=when(ack?.result) {
+                reject(when(ack?.result) {
                     CommonCommandResult.api_accepted -> null
                     null -> state.value.errorMessage ?: graph.context.getString(R.string.error_send_failed)
                     else -> ack.messageJa
-                }
+                })
             } finally { sending.value=false }
         }
     }
