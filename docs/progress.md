@@ -113,3 +113,8 @@
 - 制御修正（a136853 + review4 F1/F2）を staging/production に配備。本番で OpenAI（gpt-6.1-sol）判断を確認。
 - ux1（ホーム＝リモコン、3タブ）の署名 APK（SHA256 f5d5cb19…）を Pixel に導入。実データで「暖房 22℃ 運転中」「止める」「おまかせ ON」を表示。
 - 未確認: ユーザー操作での新 UI の使い勝手、帯外での自動 ON/OFF の実発生、記録画面・設定画面の実機表示。
+
+## 公開（2026-12-15 15:20）
+- review5（UX 変更）の 9 件と AC 上限 32℃・1℃刻みを修正、staging/production 配備、APK（SHA256 60548e48…）を Pixel に導入。
+- 公開前に履歴を書き換え: コミットのメールを GitHub noreply に、docs 中のメールと Cloudflare アカウント ID を置換。書き換え前の完全なバックアップは ~/backups/android-templ-pre-publish-202612151517.bundle。docs 中の古い commit hash は書き換え前のもの。
+- 公開リポジトリ: https://github.com/watabegg/temp-manage（main）。秘密値（トークン・鍵・google-services.json・署名ファイル）は Git 管理外で、履歴のスキャンで検出なし。
