@@ -1,4 +1,36 @@
 import type { EventsDecision, CommonReasonCode } from "../generated/contracts";
+import type { Suppression } from "./types";
+import { MINUTE } from "./types";
+
+export function suppressionReasonTemplate(s: Suppression): string {
+  const reasons: Record<Suppression["reason"], string> = {
+    permission: "在宅確認待ち",
+    paused: "一時停止中",
+    monitor: "観測のみ",
+    sensor_unavailable: "センサー利用不可のため待機中",
+    capability_unverified: "機器条件の確認待ち",
+    dwell: "帯外の継続確認のため待機中",
+    outcome_unknown: "前回の操作結果が不明のため待機中",
+    command_interval: "指示間隔のため待機中",
+    off_reassert_interval: "停止の再送間隔のため待機中",
+    setpoint_limit: "設定温度の変更幅上限のため待機中",
+    on_limit: "1時間の操作上限のため待機中",
+    off_limit: "1時間の停止上限のため待機中",
+  };
+  const conditions: Partial<Record<Suppression["reason"], string>> = {
+    permission: "在宅確認後に再開",
+    paused: "一時停止の解除後に再開",
+    monitor: "自動運転への変更後に再開",
+    sensor_unavailable: "有効な取得後に再開",
+    capability_unverified: "機器条件の確認後に再開",
+  };
+  const release =
+    s.resumeAt === null
+      ? (conditions[s.reason] ?? "条件成立後に再開")
+      : new Date(s.resumeAt + 9 * 60 * MINUTE).toISOString().slice(11, 16) +
+        " 再開";
+  return `${reasons[s.reason]}（${release}）`;
+}
 
 export const MAX_REASON_LENGTH = 120;
 // This is a minimal character/length check, not a semantic language validator.

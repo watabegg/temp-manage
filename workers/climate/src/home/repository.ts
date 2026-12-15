@@ -7,7 +7,7 @@ import type {
   SettingsValues,
   Clock,
 } from "../domain/types";
-import { DEFAULT_SETTINGS, iso } from "../domain/types";
+import { DEFAULT_SETTINGS, iso, MINUTE } from "../domain/types";
 import { emptyPresence, type PresenceRuntime } from "../domain/presence";
 import { emptyEvents, type EventState } from "../domain/events";
 import type { ProviderState } from "../adapters/decision";
@@ -38,6 +38,7 @@ export type Runtime = {
   lastDecisionProvider?: DTO.EventsDecision["provider"];
   lastDecisionRevision: number;
   lastNoAiSkip?: string;
+  lastCandidateSuppression?: string;
   lastTrainingDay?: number;
   lastMetricsSlot: number;
   lastTestNotificationRequestAt: number;
@@ -290,13 +291,25 @@ export class Repository {
       c.commandId,
     );
   }
-  commandsSince(at: number): number {
+  commandsSince(at: number, power: "on" | "off" = "on"): number {
     return this.storage.sql
       .exec<{ count: number }>(
-        "SELECT count(*) AS count FROM commands WHERE at>=? AND status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(data_json,'$.desiredState.power')='on'",
+        "SELECT count(*) AS count FROM commands WHERE at>? AND status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(data_json,'$.desiredState.power')=?",
         iso(at),
+        power,
       )
       .one().count;
+  }
+  commandLimitResumeAt(at: number, power: "on" | "off"): number | null {
+    // With a limit of two, the second newest counted command must leave the window.
+    const row = this.storage.sql
+      .exec<{ at: string }>(
+        "SELECT at FROM commands WHERE at>? AND status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(data_json,'$.desiredState.power')=? ORDER BY at DESC LIMIT 1 OFFSET 1",
+        iso(at),
+        power,
+      )
+      .toArray()[0];
+    return row ? Date.parse(row.at) + 60 * MINUTE : null;
   }
   saved<T>(scope: string): { hash: string; response: T } | null {
     const row = this.storage.sql

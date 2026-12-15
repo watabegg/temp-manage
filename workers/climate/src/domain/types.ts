@@ -58,6 +58,23 @@ export type Candidate = {
   action: "hold" | "off" | "set";
   desired: DTO.DesiredAcState | null;
   basis?: "need" | "excess" | "predictive" | "energy";
+  suppression?: Suppression;
+};
+export type Suppression = {
+  reason:
+    | "permission"
+    | "paused"
+    | "monitor"
+    | "sensor_unavailable"
+    | "capability_unverified"
+    | "dwell"
+    | "outcome_unknown"
+    | "command_interval"
+    | "off_reassert_interval"
+    | "setpoint_limit"
+    | "on_limit"
+    | "off_limit";
+  resumeAt: number | null;
 };
 export type DecisionContext = {
   triggers: string[];

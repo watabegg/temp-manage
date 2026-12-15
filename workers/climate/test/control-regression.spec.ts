@@ -6,6 +6,8 @@ import { CandidateBuilder } from "../src/domain/candidates";
 import { DEFAULT_SETTINGS } from "../src/domain/types";
 import { insufficient } from "../src/domain/prediction";
 import { createHomeApp } from "../src/http/router";
+import * as V from "../src/generated/validators";
+import { usableJapaneseReason } from "../src/domain/decision-reason";
 
 const hold = {
   candidateId: "hold",
@@ -13,6 +15,172 @@ const hold = {
   reasonJa: "温庡の渐度が幸安です",
 };
 afterEach(() => vi.restoreAllMocks());
+
+it("persistent daytime excess reasserts accepted OFF at most twice an hour, 30 minutes apart", () =>
+  harness(
+    async (s, p, c, repo) => {
+      c.now = Date.parse("2026-12-15T01:00:00Z");
+      sync(s, "home", 2, c.now);
+      const start = c.now;
+      repo.mutate((r) => {
+        r.events.temperatureSide = "high";
+        r.events.temperatureSince = start - 5 * MINUTE;
+      });
+      p.sensor.read = vi.fn(async () => reading(25, c.now));
+      const sent: number[] = [];
+      p.ac.send = vi.fn(async () => {
+        sent.push((c.now - start) / MINUTE);
+        return "api_accepted" as const;
+      });
+      for (let minute = 0; minute < 61; minute++) {
+        c.now = start + minute * MINUTE;
+        await s.tick(c.now);
+      }
+      expect(sent).toEqual([0, 30, 60]);
+      const decisions = s
+        .events({ limit: 100 }, "off-limits")
+        .items.filter((e) => e.type === "decision")
+        .map((e) => e.data);
+      expect(
+        decisions.filter(
+          (d) => d.reasonJa === "1時間の停止上限のため待機中（11:00 再開）",
+        ),
+      ).toHaveLength(1);
+      expect(
+        decisions.some(
+          (d) => d.reasonJa === "停止の再送間隔のため待機中（10:30 再開）",
+        ),
+      ).toBe(true);
+      expect(repo.commandsSince(start - 1, "on")).toBe(0);
+      expect(repo.commandsSince(start - 1, "off")).toBe(3);
+      expect(repo.runtime().lastCommand?.desiredState.power).toBe("off");
+      expect(fetch).not.toHaveBeenCalled();
+    },
+    { ACTUATION_MODE: "live" },
+  ));
+
+it("accepted excess OFFs leave the normal OFF-to-ON interval and ON quota available", () =>
+  harness(
+    async (s, p, c, repo) => {
+      c.now = Date.parse("2026-12-15T01:00:00Z");
+      sync(s, "home", 2, c.now);
+      const start = c.now;
+      repo.mutate((r) => {
+        r.events.temperatureSide = "high";
+        r.events.temperatureSince = start - 5 * MINUTE;
+      });
+      p.sensor.read = vi.fn(async () =>
+        reading(c.now - start <= 30 * MINUTE ? 25 : 17.4, c.now),
+      );
+      const sent: Array<[number, string]> = [];
+      p.ac.send = vi.fn(async (_id, desired) => {
+        sent.push([(c.now - start) / MINUTE, desired.power]);
+        return "api_accepted" as const;
+      });
+      for (let minute = 0; minute < 56; minute++) {
+        c.now = start + minute * MINUTE;
+        await s.tick(c.now);
+      }
+      expect(sent).toEqual([
+        [0, "off"],
+        [30, "off"],
+        [50, "on"],
+      ]);
+      expect(repo.runtime().lastCommand?.desiredState.setpointC).toBe(22);
+    },
+    { ACTUATION_MODE: "live" },
+  ));
+
+it("persistent daytime need records each suppression transition once with its release time", () =>
+  harness(
+    async (s, p, c, repo) => {
+      c.now = Date.parse("2026-12-15T01:00:00Z");
+      sync(s, "home", 2, c.now);
+      const start = c.now;
+      p.sensor.read = vi.fn(async () => reading(17.4, c.now));
+      for (let minute = 0; minute < 60; minute++) {
+        c.now = start + minute * MINUTE;
+        await s.tick(c.now);
+      }
+      expect(p.ac.send).toHaveBeenCalledTimes(2);
+      const response = await createHomeApp(s).request("/v1/events?limit=100");
+      const page = await response.json();
+      expect(V.EventsResponse(page)).toBe(true);
+      const decisions = s
+        .events({ limit: 100 }, "suppression")
+        .items.filter((e) => e.type === "decision")
+        .map((e) => e.data);
+      expect(
+        decisions
+          .filter((d) => d.action === "set")
+          .sort((a, b) => a.at.localeCompare(b.at))
+          .map((d) => [d.at, d.reasonCode]),
+      ).toEqual([
+        [iso(start), "comfort_risk"],
+        [iso(start + 10 * MINUTE), "comfort_risk"],
+      ]);
+      const limited = decisions.filter((d) =>
+        d.reasonJa.includes("1時間の操作上限"),
+      );
+      expect(limited).toHaveLength(1);
+      expect(limited[0]).toMatchObject({
+        action: "hold",
+        reasonCode: "insufficient_data",
+        gate: "validated",
+        reasonJa: "1時間の操作上限のため待機中（11:00 再開）",
+      });
+      expect(
+        decisions.some(
+          (d) => d.reasonJa === "指示間隔のため待機中（10:10 再開）",
+        ),
+      ).toBe(true);
+      expect(
+        decisions
+          .filter((d) => d.action === "hold")
+          .every((d) => d.reasonCode !== "stable"),
+      ).toBe(true);
+      expect(decisions.every((d) => usableJapaneseReason(d.reasonJa))).toBe(
+        true,
+      );
+    },
+    { ACTUATION_MODE: "live" },
+  ));
+
+it("sensor unavailable and recovery are recorded once each even during judgment cooldown", () =>
+  harness(
+    async (s, p, c, repo) => {
+      p.sensor.read = vi.fn(async () => {
+        throw new Error("fixture sensor failure");
+      });
+      for (let minute = 0; minute < 3; minute++) {
+        await s.tick(c.now);
+        c.now += MINUTE;
+      }
+      let decisions = s
+        .events({ limit: 100 }, "missing")
+        .items.filter((e) => e.type === "decision");
+      expect(decisions).toHaveLength(1);
+      expect(decisions[0]!.data).toMatchObject({
+        gate: "validated",
+        reasonCode: "insufficient_data",
+        action: "hold",
+        reasonJa: "センサー利用不可のため待機中（有効な取得後に再開）",
+      });
+      p.sensor.read = vi.fn(async () => reading(22, c.now));
+      await s.tick(c.now);
+      decisions = s
+        .events({ limit: 100 }, "recovered")
+        .items.filter((e) => e.type === "decision");
+      expect(decisions).toHaveLength(2);
+      expect(decisions[0]!.data).toMatchObject({
+        reasonCode: "stable",
+        action: "hold",
+      });
+      expect(p.ac.send).not.toHaveBeenCalled();
+      expect(repo.runtime().sensorHealthy).toBe(true);
+    },
+    { ACTUATION_MODE: "live" },
+  ));
 
 it.each([
   ["heat", 17.4, "on"],
@@ -106,12 +274,13 @@ it.each(["monitor", "paused", "stable", "cooldown", "shadow", "disarmed"])(
       });
       const run = vi.fn(async () => ({ response: JSON.stringify(hold) }));
       Object.assign(s.env, { AI: { run } });
-      for (let i = 0; i < 3; i++) {
+      // Fresh minute observations keep dwell continuous while skips are repeated.
+      for (let i = 0; i < 9; i++) {
         repo.mutate((r) => {
           r.lastReviewSlot = -1;
         });
         await s.tick(c.now);
-        c.now += 4 * MINUTE;
+        c.now += MINUTE;
       }
       expect(run).not.toHaveBeenCalled();
       expect(
@@ -169,6 +338,7 @@ it.each(["predictive", "energy"] as const)(
         capability: { verified: true, minC: 16, maxC: 30, stepC: 1 },
         lastCommand: null,
         commandsLastHour: 0,
+        offCommandsLastHour: 0,
         dwellMinutes: 0,
         trend:
           basis === "predictive"

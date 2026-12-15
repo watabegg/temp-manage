@@ -45,9 +45,32 @@ const base = (): CandidateInput => ({
   capability: { minC: 16, maxC: 30, stepC: 1, verified: true },
   lastCommand: null,
   commandsLastHour: 0,
+  offCommandsLastHour: 0,
   dwellMinutes: 6,
   trend: insufficient(),
 });
+
+it.each([
+  ["permission", { allowed: false }],
+  ["paused", { paused: true }],
+  ["monitor", { monitor: true }],
+  ["sensor_unavailable", { sensorUsable: false }],
+  ["sensor_unavailable", { sensor: null }],
+  ["dwell", { dwellMinutes: 2 }],
+  ["on_limit", { commandsLastHour: 2, onLimitResumeAt: BASE + 15 * MINUTE }],
+] as const)(
+  "candidate suppression %s differs from ordinary in-band hold",
+  (reason, overrides) => {
+    const candidates = CandidateBuilder({ ...base(), ...overrides });
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]!.suppression?.reason).toBe(reason);
+    expect(ruleDecision(candidates).reasonCode).toBe("insufficient_data");
+    expect(
+      ruleDecision(CandidateBuilder({ ...base(), sensor: reading(22) }))
+        .reasonCode,
+    ).toBe("stable");
+  },
+);
 const heuristic = (prediction15C: number, slopeCPerMinute: number) => ({
   ...insufficient(),
   status: "heuristic" as const,

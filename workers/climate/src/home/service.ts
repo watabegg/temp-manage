@@ -20,7 +20,10 @@ import {
   emptyPresence,
   grantSleep,
 } from "../domain/presence";
-import { displayedDecisionReason } from "../domain/decision-reason";
+import {
+  displayedDecisionReason,
+  suppressionReasonTemplate,
+} from "../domain/decision-reason";
 import {
   CandidateBuilder,
   comfortRequired,
@@ -670,6 +673,7 @@ export class HomeService {
       now: this.now(),
       allowed: permission(r.presence, this.now()).allowed,
       paused: r.control.paused,
+      monitor: r.control.mode === "monitor",
       sensor: this.repo.latestSensor(),
       sensorUsable:
         r.sensorHealthy && this.env.SENSOR_LATENCY_VERIFIED === "true",
@@ -678,6 +682,12 @@ export class HomeService {
       capability: this.capability(),
       lastCommand: r.lastCommand,
       commandsLastHour: this.repo.commandsSince(this.now() - 60 * MINUTE),
+      offCommandsLastHour: this.repo.commandsSince(now - 60 * MINUTE, "off"),
+      onLimitResumeAt: this.repo.commandLimitResumeAt(now - 60 * MINUTE, "on"),
+      offLimitResumeAt: this.repo.commandLimitResumeAt(
+        now - 60 * MINUTE,
+        "off",
+      ),
       dwellMinutes,
       trend,
     };
@@ -984,6 +994,12 @@ export class HomeService {
         r.lastReviewSlot = reviewSlot;
       }
       if (jobs.length) events.triggers.push("manual_evaluation");
+      const suppression = trendCandidates[0]!.suppression;
+      const suppressionKey = canonical(suppression?.reason ?? null);
+      const suppressionChanged =
+        suppressionKey !== (r.lastCandidateSuppression ?? "null");
+      if (suppressionChanged) events.triggers.push("suppression_changed");
+      r.lastCandidateSuppression = suppressionKey;
       if (!events.triggers.length) return null;
       for (const job of jobs) this.repo.setJob(job.id, "completed");
       const recent =
@@ -996,7 +1012,8 @@ export class HomeService {
         r.control.mode !== "monitor";
       // A new observed comfort need must not wait for a preceding hold decision.
       // CandidateBuilder still enforces all command intervals and limits.
-      const blockedByRecent = recent && !comfortRequired(trendCandidates);
+      const blockedByRecent =
+        recent && !comfortRequired(trendCandidates) && !suppressionChanged;
       const skipState = canonical({
         control: r.control,
         allowed: permission(r.presence, now).allowed,
@@ -1008,6 +1025,7 @@ export class HomeService {
           .sensorUsable,
         capability: this.capability(),
         commandGeneration: r.commandGeneration,
+        suppression: suppression?.reason,
       });
       if (blockedByRecent || !permitted) {
         const gate = r.control.paused
@@ -1031,7 +1049,9 @@ export class HomeService {
               at: iso(now),
               provider: "rules",
               reasonCode: "insufficient_data",
-              reasonJa: reasons[gate],
+              reasonJa: suppression
+                ? suppressionReasonTemplate(suppression)
+                : reasons[gate],
               action: "hold",
               controlRevision: r.revision,
               ...evidence,
@@ -1152,15 +1172,17 @@ export class HomeService {
         candidates.some(
           (c) =>
             c.id === selected.id &&
-            canonical(c.desired) === canonical(selected.desired),
+            canonical(c.desired) === canonical(selected.desired) &&
+            c.suppression?.reason === selected.suppression?.reason,
         );
       const valid =
         leaseValid &&
         r.revision === claim.context.controlRevision &&
         this.repo.settings().version === claim.version &&
-        sensor &&
-        claim.sensor &&
-        Math.abs(sensor.temperatureC - claim.sensor.temperatureC) <= 1 &&
+        (selected.action === "hold" ||
+          (sensor &&
+            claim.sensor &&
+            Math.abs(sensor.temperatureC - claim.sensor.temperatureC) <= 1)) &&
         stillCandidate;
       const gate = !valid
         ? "cancelled"

@@ -5,20 +5,28 @@ import type {
   CommandRecord,
   Trend,
   Capability,
+  Suppression,
 } from "./types";
 import { MINUTE } from "./types";
 import { sleepWindow } from "./time";
-import { decisionReasonTemplate } from "./decision-reason";
+import {
+  decisionReasonTemplate,
+  suppressionReasonTemplate,
+} from "./decision-reason";
 export type CandidateInput = {
   now: number;
   allowed: boolean;
   paused: boolean;
+  monitor?: boolean;
   sensor: SensorReading | null;
   sensorUsable: boolean;
   settings: SettingsValues;
   capability: Capability;
   lastCommand: CommandRecord | null;
-  commandsLastHour: number;
+  commandsLastHour: number; // ON commands only.
+  offCommandsLastHour: number;
+  onLimitResumeAt?: number | null;
+  offLimitResumeAt?: number | null;
   dwellMinutes: number;
   trend: Trend;
   reassertNeeded?: boolean;
@@ -28,17 +36,25 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
       { id: "hold", action: "hold", desired: null },
     ],
     s = i.sensor;
+  const suppress = (
+    reason: Suppression["reason"],
+    resumeAt: number | null = null,
+  ) => {
+    candidates[0]!.suppression = { reason, resumeAt };
+    return candidates;
+  };
+  if (i.paused) return suppress("paused");
+  if (i.monitor) return suppress("monitor");
+  if (!i.allowed) return suppress("permission");
   if (
-    !i.allowed ||
-    i.paused ||
     !s ||
     !i.sensorUsable ||
     s.quality === "invalid" ||
     i.now - Date.parse(s.fetchedAt) > 5 * MINUTE ||
-    Date.parse(s.fetchedAt) > i.now ||
-    !i.capability.verified
+    Date.parse(s.fetchedAt) > i.now
   )
-    return candidates;
+    return suppress("sensor_unavailable");
+  if (!i.capability.verified) return suppress("capability_unverified");
   const season = i.settings.season,
     band =
       i.settings.comfortBands[season][
@@ -83,19 +99,44 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     tr.intervalC.maxC <= band.maxC;
   const last = i.lastCommand,
     age = last?.dispatchedAt ? i.now - Date.parse(last.dispatchedAt) : Infinity;
-  if (last?.result === "outcome_unknown" && age < 10 * MINUTE)
-    return candidates;
   const action =
     (excess && i.dwellMinutes >= 5) || (!need && !excess && energy)
       ? "off"
       : (need && i.dwellMinutes >= 5) || predictive
         ? "set"
         : null;
-  if (!action) return candidates;
+  if (!action)
+    return need || excess
+      ? suppress("dwell", i.now + (5 - i.dwellMinutes) * MINUTE)
+      : candidates;
   const power = action === "off" ? "off" : "on";
-  if (age < (last && last.desiredState.power !== power ? 20 : 10) * MINUTE)
-    return candidates;
-  if (action === "set" && i.commandsLastHour >= 2) return candidates;
+  const interval =
+    (last && last.desiredState.power !== power ? 20 : 10) * MINUTE;
+  const reassertInterval =
+    action === "off" &&
+    last?.desiredState.power === "off" &&
+    last.result === "api_accepted"
+      ? 30 * MINUTE
+      : 0;
+  const intervalResumeAt = i.now - age + Math.max(interval, reassertInterval);
+  // Quotas are separate: accepted OFF reassertions must not consume ON capacity.
+  // If several gates apply, report the one whose release permits a new command.
+  const limitResumeAt =
+    action === "set" ? i.onLimitResumeAt : i.offLimitResumeAt;
+  if ((action === "set" ? i.commandsLastHour : i.offCommandsLastHour) >= 2)
+    return suppress(
+      action === "set" ? "on_limit" : "off_limit",
+      limitResumeAt == null ? null : Math.max(limitResumeAt, intervalResumeAt),
+    );
+  if (last?.result === "outcome_unknown" && age < 10 * MINUTE)
+    return suppress("outcome_unknown", intervalResumeAt);
+  if (age < Math.max(interval, reassertInterval))
+    return suppress(
+      reassertInterval > interval
+        ? "off_reassert_interval"
+        : "command_interval",
+      intervalResumeAt,
+    );
   const seed = season === "heat" ? 22 : 27;
   let setpoint =
     last?.desiredState.power === "on" && last.desiredState.mode === season
@@ -121,7 +162,7 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     last.desiredState.power === "on" &&
     Math.abs(setpoint - last.desiredState.setpointC) > 1
   )
-    return candidates;
+    return suppress("setpoint_limit");
   candidates.push({
     id: action,
     action,
@@ -145,13 +186,17 @@ export const ruleDecision = (candidates: Candidate[]) => {
   const selected = candidates.at(-1)!;
   const reasonCode =
     selected.action === "hold"
-      ? ("stable" as const)
+      ? selected.suppression
+        ? ("insufficient_data" as const)
+        : ("stable" as const)
       : selected.basis === "energy"
         ? ("energy_opportunity" as const)
         : ("comfort_risk" as const);
   return {
     candidateId: selected.id,
     reasonCode,
-    reasonJa: decisionReasonTemplate(reasonCode, selected.action),
+    reasonJa: selected.suppression
+      ? suppressionReasonTemplate(selected.suppression)
+      : decisionReasonTemplate(reasonCode, selected.action),
   };
 };
