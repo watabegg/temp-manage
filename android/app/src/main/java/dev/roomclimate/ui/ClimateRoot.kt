@@ -119,26 +119,26 @@ val tabs=listOf(Screen.Home,Screen.History,Screen.Settings)
             }
             if(screen!=Screen.Home)state.notice?.let { Label(when(it) {Notice.ACKNOWLEDGED->R.string.request_acknowledged;Notice.REQUEST_QUEUED->R.string.request_queued;Notice.FEEDBACK_SAVED->R.string.morning_saved;Notice.FEEDBACK_LOCAL->R.string.morning_saved_local;Notice.HOME_SAVED->R.string.home_saved;Notice.EXPORTED->R.string.export_done},modifier=Modifier.padding(16.dp).semantics { liveRegion=LiveRegionMode.Polite }) }
             key(screen) {
-            val body:@Composable ()->Unit={
-            if(screen==Screen.History)HistoryScreen(vm,state)
-            else if(screen==Screen.Setup)SetupScreen(vm,state,cfg,step){step=it}
-            else Column(Modifier.fillMaxSize().imePadding().then(if(screen==Screen.Diagnostics || screen==Screen.Away)Modifier else Modifier.verticalScroll(rememberScrollState()))) {
-                when(screen) {
-                    Screen.Home->HomeScreen(vm,state,now)
-                    Screen.Settings,Screen.Permissions,Screen.Mode,Screen.Sleep,Screen.Comfort,Screen.Data,Screen.Weather->SettingsScreen(vm,state,cfg,screen)
-                    Screen.Connection->ConnectionForm(vm,state,cfg)
-                    Screen.HomeLocation->HomeLocationForm(vm,cfg)
-                    Screen.Diagnostics->DiagnosticsScreen(vm,state,cfg)
-                    Screen.Morning->MorningScreen(vm,state)
-                    Screen.Away->AwayScreen(vm,state,manualEnabled){dialog="off"}
-                    Screen.Detail->DetailScreen(vm)
-                    Screen.Licenses->LicensesScreen()
-                    else->Unit
+                val body:@Composable ()->Unit={
+                    if(screen==Screen.History)HistoryScreen(vm,state)
+                    else if(screen==Screen.Setup)SetupScreen(vm,state,cfg,step){step=it}
+                    else Column(Modifier.fillMaxSize().imePadding().then(if(screen==Screen.Diagnostics || screen==Screen.Away)Modifier else Modifier.verticalScroll(rememberScrollState()))) {
+                        when(screen) {
+                            Screen.Home->HomeScreen(vm,state,now)
+                            Screen.Settings,Screen.Permissions,Screen.Mode,Screen.Sleep,Screen.Comfort,Screen.Data,Screen.Weather->SettingsScreen(vm,state,cfg,screen)
+                            Screen.Connection->ConnectionForm(vm,state,cfg)
+                            Screen.HomeLocation->HomeLocationForm(vm,cfg)
+                            Screen.Diagnostics->DiagnosticsScreen(vm,state,cfg)
+                            Screen.Morning->MorningScreen(vm,state)
+                            Screen.Away->AwayScreen(vm,state,manualEnabled){dialog="off"}
+                            Screen.Detail->DetailScreen(vm)
+                            Screen.Licenses->LicensesScreen()
+                            else->Unit
+                        }
+                    }
                 }
-            }
-            }
-            if(main || screen==Screen.Away)PullToRefreshBox(refreshing,vm::refresh,Modifier.fillMaxSize()){body()}
-            else body()
+                if(main || screen==Screen.Away)PullToRefreshBox(refreshing,vm::refresh,Modifier.fillMaxSize()){body()}
+                else body()
             }
         }
     }

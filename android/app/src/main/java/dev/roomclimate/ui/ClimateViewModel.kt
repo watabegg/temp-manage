@@ -35,9 +35,9 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     val now=MutableStateFlow(graph.clock.wallNow())
     private var observedSetup=false
     private val cacheLoaded=viewModelScope.launch(Dispatchers.IO) {
-            repository.loadCache()
-            val c=graph.config.current()
-            if(!c.setupComplete && !observedSetup)screen.value=Screen.Setup
+        repository.loadCache()
+        val c=graph.config.current()
+        if(!c.setupComplete && !observedSetup)screen.value=Screen.Setup
     }
     init {
         viewModelScope.launch { while(true) { now.value=repository.estimatedServerNow() ?: graph.clock.wallNow();delay(30_000) } }
@@ -49,6 +49,7 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
         observedSetup=true
         screen.value=value
         if(value==Screen.History) { series(rangeHours.value);events() }
+        if(value==Screen.Diagnostics)events()
         if(value==Screen.Morning)viewModelScope.launch(Dispatchers.IO){repository.loadSeries(24)}
     }
     fun notification(episode: String?) {
@@ -86,7 +87,7 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
                     Screen.History->repository.loadSeries(rangeHours.value,true)
                     else->Unit
                 }
-                if(screen.value in listOf(Screen.History,Screen.Away))repository.loadEvents()
+                if(screen.value in listOf(Screen.History,Screen.Away,Screen.Diagnostics))repository.loadEvents()
             } finally {if(generation==refreshGeneration)refreshing.value=false}
         }
     }

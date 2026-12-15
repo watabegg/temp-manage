@@ -51,23 +51,23 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
             tabs.forEachIndexed {i,key->FilterChip(filter==i,{filter=i},label={Label(key)},shape=MaterialTheme.shapes.small)}
         } }
         if(filtered.isEmpty())item { Text(stringResource(R.string.history_empty),Modifier.padding(20.dp)) }
-            val zone=java.time.ZoneId.of("Asia/Tokyo")
-            val today=now.atZone(zone).toLocalDate()
-            filtered.groupBy{Instant.parse(eventTime(it)).atZone(zone).toLocalDate()}.forEach { (day,events)->
-                item {
-                    val date=java.time.format.DateTimeFormatter.ofPattern("M月d日",java.util.Locale.JAPAN).format(day)
-                    Text(stringResource(when(day){today->R.string.history_day_today;today?.minusDays(1)->R.string.history_day_yesterday;else->R.string.history_day_date},date),Modifier.padding(start=20.dp,top=18.dp,bottom=8.dp),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    HorizontalDivider(Modifier.padding(horizontal=20.dp))
-                }
-                items(events) {event->
-                    Column(Modifier.padding(horizontal=20.dp)) {
-                        EventRow(event,onClick={onEvent(event)})
-                        if(event is EventsItem.Command && event.data.result==CommonCommandResult.outcome_unknown)TextButton({onResult(event.data.commandId)},enabled=state.connected&&!state.busy){Label(R.string.common_check_result)}
-                        HorizontalDivider()
-                    }
+        val zone=java.time.ZoneId.of("Asia/Tokyo")
+        val today=now.atZone(zone).toLocalDate()
+        filtered.groupBy{Instant.parse(eventTime(it)).atZone(zone).toLocalDate()}.forEach { (day,events)->
+            item {
+                val date=java.time.format.DateTimeFormatter.ofPattern("M月d日",java.util.Locale.JAPAN).format(day)
+                Text(stringResource(when(day){today->R.string.history_day_today;today?.minusDays(1)->R.string.history_day_yesterday;else->R.string.history_day_date},date),Modifier.padding(start=20.dp,top=18.dp,bottom=8.dp),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(Modifier.padding(horizontal=20.dp))
+            }
+            items(events) {event->
+                Column(Modifier.padding(horizontal=20.dp)) {
+                    EventRow(event,onClick={onEvent(event)})
+                    if(event is EventsItem.Command && event.data.result==CommonCommandResult.outcome_unknown)TextButton({onResult(event.data.commandId)},enabled=state.connected&&!state.busy){Label(R.string.common_check_result)}
+                    HorizontalDivider()
                 }
             }
-            if(state.nextCursor!=null)item{TextButton(onMore,Modifier.fillMaxWidth().heightIn(min=48.dp)){Label(R.string.action_more)}}
+        }
+        if(state.nextCursor!=null)item{TextButton(onMore,Modifier.fillMaxWidth().heightIn(min=48.dp)){Label(R.string.action_more)}}
     }
 }
 @Composable fun eventTitle(event: EventsItem): String = when(event) {
@@ -81,16 +81,21 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
         event.data.source==CommandRecordSource.manual -> R.string.history_reason_manual_set
         else -> R.string.command_automatic
     })
-    is EventsItem.Decision -> event.data.gateReason()?.let{stringResource(it)} ?: event.data.reasonJa
+    is EventsItem.Decision -> {
+        val reason=event.data.reasonJa
+        val legacyLabel=event.data.gateReason()?.takeIf { "見送り" in reason }
+        legacyLabel?.let { stringResource(it) }
+            ?: reason.replace("見送りました","変更しませんでした").replace("見送り","変更なし")
+    }
     is EventsItem.Notification -> event.data.messageJa
 }
-@Composable fun EventRow(event: EventsItem,compact: Boolean=false,onClick: ()->Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min=if(compact)48.dp else 64.dp).clickable(onClick=onClick).padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=if(compact)Alignment.CenterVertically else Alignment.Top) {
+@Composable fun EventRow(event: EventsItem,onClick: ()->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable(onClick=onClick).padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
         Text(chartTime(eventTime(event)),Modifier.widthIn(min=40.dp),maxLines=1,softWrap=false,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
             Text(eventTitle(event),style=MaterialTheme.typography.bodyMedium)
-            if(event is EventsItem.Command || (!compact && event is EventsItem.Decision))
-                Text(eventReason(event),maxLines=if(compact)1 else 2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(event !is EventsItem.Notification)
+                Text(eventReason(event),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(event is EventsItem.Command && event.data.result==CommonCommandResult.failed_definite)
             Text(stringResource(R.string.history_badge_failed),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall)
