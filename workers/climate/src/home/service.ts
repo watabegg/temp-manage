@@ -125,7 +125,7 @@ export class HomeService {
       stepC = Number(this.env.AC_STEP_C);
     return {
       minC: Math.max(16, minC),
-      maxC: Math.min(30, maxC),
+      maxC: Math.min(32, maxC),
       stepC,
       verified:
         this.env.AC_CAPABILITY_VERIFIED === "true" &&

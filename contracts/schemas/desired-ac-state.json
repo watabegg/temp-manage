@@ -17,8 +17,8 @@
     "setpointC": {
       "type": "number",
       "minimum": 16,
-      "maximum": 30,
-      "multipleOf": 0.5
+      "maximum": 32,
+      "multipleOf": 1
     },
     "fan": {
       "type": "string",
@@ -33,5 +33,5 @@
     "setpointC",
     "fan"
   ],
-  "description": "絶対所望状態。16–30℃/0.5℃刻みは契約上の暫定包絡。実機検証済み範囲・刻みとの共通部分を実行層で再検証する。off時にも直前の所望mode/setpointを指定する。"
+  "description": "絶対所望状態。実機の設定温度は16–32℃、1℃刻み。実機検証済み範囲・刻みとの共通部分を実行層で再検証する。off時にも直前の所望mode/setpointを指定する。"
 }

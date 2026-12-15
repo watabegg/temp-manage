@@ -14,6 +14,7 @@ import dev.roomclimate.R
 import dev.roomclimate.BuildConfig
 import dev.roomclimate.data.*
 import java.time.Instant
+import kotlinx.serialization.json.*
 
 @Composable fun KeyValue(key: Int,value: String) {
     FlowRow(Modifier.fillMaxWidth().padding(vertical=4.dp),horizontalArrangement=Arrangement.SpaceBetween) {
@@ -53,11 +54,19 @@ import java.time.Instant
         DiagnosticValue(R.string.diag_key_release_id,diag?.releaseId ?: unknown)
         DiagnosticValue(R.string.diag_key_last_tick,localTime(diag?.lastTickAt))
         DiagnosticValue(R.string.diag_key_control_revision,status?.controlRevision?.toString() ?: unknown)
-        DiagnosticValue(R.string.diag_key_mode_armed,listOfNotNull(status?.control?.mode?.name,status?.control?.actuationArmed?.toString()).joinToString(" / "))
+        DiagnosticValue(R.string.diag_key_mode_armed,status?.control?.let {
+            stringResource(modeLabel(it.mode))+" / "+stringResource(if(it.actuationArmed)R.string.armed_on else R.string.armed_off)
+        } ?: unknown)
     }
     HorizontalDivider(Modifier.padding(horizontal=20.dp))
     DiagnosticSection(R.string.diag_group_sensor) {
-        state.sensorFailure?.let { DiagnosticValue(R.string.diag_key_sensor_failure,it) }
+        state.sensorFailure?.let { DiagnosticValue(R.string.diag_key_sensor_failure,stringResource(when(it) {
+            "gateway_unconfigured" -> R.string.sensor_unconfigured
+            "gateway_rejected" -> R.string.sensor_rejected
+            "timeout" -> R.string.sensor_timeout
+            "invalid_sensor" -> R.string.sensor_invalid
+            else -> R.string.connection_failed
+        })) }
         DiagnosticValue(R.string.diag_key_last_sensor_fetch,localTime(diag?.lastSensorFetchAt))
         DiagnosticValue(R.string.diag_key_sensor_ts_quality,status?.sensor?.measuredAt?.let(::localTime) ?: stringResource(R.string.measurement_unknown))
         DiagnosticValue(R.string.diag_key_last_weather,localTime(diag?.lastWeatherAt))
@@ -65,26 +74,33 @@ import java.time.Instant
     HorizontalDivider(Modifier.padding(horizontal=20.dp))
     DiagnosticSection(R.string.diag_group_decision) {
         DiagnosticValue(R.string.diag_key_last_decision,localTime(diag?.lastDecisionAt))
-        DiagnosticValue(R.string.diag_key_provider,diag?.lastDecisionProvider?.name ?: unknown)
+        DiagnosticValue(R.string.diag_key_provider,when(diag?.lastDecisionProvider) {
+            StatusDiagnosticsLastDecisionProvider.openai -> "OpenAI"
+            StatusDiagnosticsLastDecisionProvider.workers_ai -> "Workers AI"
+            StatusDiagnosticsLastDecisionProvider.rules -> "ルール"
+            null -> unknown
+        })
         diag?.providerHealth?.let {
             DiagnosticValue(R.string.diag_key_provider_health,"OpenAI ${healthText(it.openai)} · Workers AI ${healthText(it.workersAi)} · ルール ${healthText(it.rules)}")
         }
         diag?.dailyAttempts?.let{
             DiagnosticValue(R.string.diag_key_daily_attempts,"${it.decisionCycles} / 100")
             DiagnosticValue(R.string.diag_attempts,"OpenAI ${it.openai} · Workers AI ${it.workersAi}")
-            DiagnosticValue(R.string.diag_key_tokens_today,"in ${it.inputTokens} · out ${it.outputTokens}")
+            DiagnosticValue(R.string.diag_key_tokens_today,"入力 ${it.inputTokens} · 出力 ${it.outputTokens}")
         }
-        DiagnosticValue(R.string.diag_key_last_command_result,diag?.lastCommandResult?.name ?: unknown)
+        DiagnosticValue(R.string.diag_key_last_command_result,diag?.lastCommandResult?.let { stringResource(commandResultLabel(it)) } ?: unknown)
         DiagnosticValue(R.string.diag_key_outcome_unknown_24h,if(state.nextCursor!=null)unknown else state.events.filterIsInstance<EventsItem.Command>().count{it.data.result==CommonCommandResult.outcome_unknown && state.updatedAt?.let {at->Instant.parse(it.data.preparedAt)>=Instant.parse(at).minusSeconds(86400)}==true}.toString())
-        state.events.filterIsInstance<EventsItem.Decision>().firstOrNull()?.let {DiagnosticValue(R.string.reason_code,it.data.reasonCode.name)}
+        state.events.filterIsInstance<EventsItem.Decision>().firstOrNull()?.let {DiagnosticValue(R.string.reason_code,it.data.reasonJa)}
     }
     HorizontalDivider(Modifier.padding(horizontal=20.dp))
     DiagnosticSection(R.string.diag_group_presence) {
         DiagnosticValue(R.string.diag_key_last_presence_evidence,localTime(status?.presence?.lastPresenceEvidenceAt))
         DiagnosticValue(R.string.diag_key_last_device_contact,localTime(status?.presence?.lastDeviceContactAt))
-        DiagnosticValue(R.string.diag_key_sleep_lease,listOfNotNull(status?.automationPermission?.basis?.name,status?.automationPermission?.expiresAt?.let{chartTime(it)}).joinToString(" / "))
+        DiagnosticValue(R.string.diag_key_sleep_lease,listOfNotNull(status?.automationPermission?.basis?.let {
+            stringResource(if(it==PresencePermissionBasis.sleep) R.string.basis_sleep else R.string.basis_normal)
+        },status?.automationPermission?.expiresAt?.let{chartTime(it)}).joinToString(" / ").ifEmpty { unknown })
         DiagnosticValue(R.string.diag_key_epoch_seq,status?.presence?.lastEvidence?.let{it.installEpoch+" / "+it.sequence} ?: unknown)
-        DiagnosticValue(R.string.diag_key_push_health,listOfNotNull(diag?.pushHealth?.name,maskedFid(cfg.fid)).joinToString(" / "))
+        DiagnosticValue(R.string.diag_key_push_health,listOfNotNull(healthText(diag?.pushHealth),maskedFid(cfg.fid)).joinToString(" / "))
         DiagnosticValue(R.string.diag_local_push,stringResource(when{!BuildConfig.FCM_ENABLED->R.string.diag_fcm_disabled;cfg.pushRegistered->R.string.diag_fcm_registered;else->R.string.diag_fcm_pending}))
         DiagnosticValue(R.string.diag_permissions,stringResource(if(notifications&&healthy)R.string.setup_perm_granted else R.string.setup_perm_not_granted))
         DiagnosticValue(R.string.diag_pending,pending.toString())
@@ -93,7 +109,7 @@ import java.time.Instant
     }
     FlowRow(Modifier.padding(horizontal=20.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         OutlinedButton({
-            val payload=status?.let{Wire.encodeToString(Status.serializer(),it)} ?: ""
+            val payload=diagnosticPayload(state)
             context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(diagnosticTitle,payload))
             copied=true
         },enabled=status!=null){Label(R.string.diag_action_copy)}
@@ -102,6 +118,16 @@ import java.time.Instant
     if(copied)Label(R.string.diag_copied,modifier=Modifier.padding(horizontal=20.dp))
     }
 }
+internal fun diagnosticPayload(state: ClimateState): String = buildJsonObject {
+    state.status?.let { status ->
+        Wire.encodeToJsonElement(Status.serializer(),status).jsonObject.forEach { (key,value) -> put(key,value) }
+    }
+    state.sensorFailure?.let { put("sensorFailure",it) }
+    state.events.filterIsInstance<EventsItem.Decision>().firstOrNull()?.let {
+        put("reasonCode",it.data.reasonCode.name)
+    }
+}.toString()
+
 fun maskedFid(fid:String?)=fid?.let { "…"+if(it.length>4)it.takeLast(4) else "" }
 @Composable fun LicensesScreen() {
     val context=LocalContext.current

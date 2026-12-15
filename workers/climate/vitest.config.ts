@@ -100,7 +100,7 @@ export default defineConfig({
           ACTUATION_MODE: "fake",
           RELEASE_ID: "test",
           AC_MIN_C: "16",
-          AC_MAX_C: "30",
+          AC_MAX_C: "32",
           AC_STEP_C: "1",
           AC_CAPABILITY_VERIFIED: "true",
           SENSOR_LATENCY_VERIFIED: "true",

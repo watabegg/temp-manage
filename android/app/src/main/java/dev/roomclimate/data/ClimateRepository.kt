@@ -11,7 +11,7 @@ import java.time.Instant
 /** All screen actions read this confirmed state; transient form edits live separately in Compose. */
 data class ClimateState(val status: Status? = null, val settings: SettingsResponse? = null,
     val trend:TrendEvents?=null, val awaySeries:SeriesResponse?=null, val series: SeriesResponse? = null, val events: List<EventsItem> = emptyList(), val nextCursor: String? = null,
-    val connectionFailures: Int = 0, val accepted: DesiredAcState? = null,
+    val connectionFailures: Int = 0, val accepted: AcceptedCommand? = null, val missingSince: String? = null,
     val connected: Boolean = false, val busy: Boolean = false, val authRequired: Boolean = false,
     val uncertainMutation: Boolean = false, val errorCode: String? = null, val errorMessage: String? = null, val notice: Notice? = null,
     val updatedAt: String? = null, val seriesUpdatedAt: String? = null, val eventsUpdatedAt: String? = null, val command: CommandRecord? = null, val unresolvedCommands: Int = 0, val sensorFailure: String? = null)
@@ -34,10 +34,11 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
     suspend fun loadCache() {
         if(db.dao().cache("endpoint")?.body != config.current().baseUrl) return
         val status=db.dao().cache("status");val settings=db.dao().cache("settings")
-        val accepted=db.dao().cache("accepted")?.let { runCatching { Wire.decodeFromString<DesiredAcState?>(it.body) }.getOrNull() }
+        val accepted=db.dao().cache("accepted")?.let { decodeAccepted(it.body) }
+        val missingSince=db.dao().cache("missingSince")?.body?.ifEmpty { null }
         val series=db.dao().cache("series");val events=db.dao().cache("events")
         val unresolved=db.dao().unresolved().size
-        mutable.update { it.copy(accepted=accepted,status=status?.let { row -> runCatching { Wire.decodeFromString<Status>(row.body) }.getOrNull() },
+        mutable.update { it.copy(accepted=accepted,missingSince=missingSince,status=status?.let { row -> runCatching { Wire.decodeFromString<Status>(row.body) }.getOrNull() },
             settings=settings?.let { row -> runCatching { Wire.decodeFromString<SettingsResponse>(row.body) }.getOrNull() },
             series=series?.let { row -> runCatching { Wire.decodeFromString<SeriesResponse>(row.body) }.getOrNull() },
             nextCursor=events?.let { row -> runCatching { Wire.decodeFromString<EventsResponse>(row.body).nextCursor }.getOrNull() },
@@ -71,7 +72,7 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
             if(!state.value.connected) try { refreshOrThrow() } catch(retry: Exception) { failure(retry,false) }
         }
     }
-    private suspend fun refreshOrThrow() = refreshLock.withLock {
+    private suspend fun refreshOrThrow(recoverHistory: Boolean=true) = refreshLock.withLock {
         var sensorFailure: String? = null
         val sent=clock.elapsedMs()
         val status=api.status { sensorFailure=it }
@@ -81,18 +82,22 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         if(status.controlRevision < (mutable.value.status?.controlRevision ?: 0)) return@withLock
         anchor=ServerAnchor(Instant.parse(status.serverTime),(sent+received)/2,received,received-sent)
         val now=utc(clock.wallNow())
+        val knowledge=status.acKnowledge
+        val missingSince=state.value.nextMissingSince(status)
+        val accepted=when {
+            knowledge.lastCommand==null -> null
+            knowledge.lastCommandResult==CommonCommandResult.api_accepted ->
+                newer(state.value.accepted,knowledge.acceptedCommand())
+            !recoverHistory -> state.value.latestAccepted()
+            else -> findAccepted(state.value.latestAccepted()) { api.events(it) }
+        }
         db.dao().cache(CacheRow("endpoint",config.current().baseUrl,now))
         db.dao().cache(CacheRow("status",Wire.encodeToString(status),now))
         db.dao().cache(CacheRow("settings",Wire.encodeToString(settings),now))
-        val knowledge=status.acKnowledge
-        val accepted=when {
-            knowledge.lastCommandResult==CommonCommandResult.api_accepted -> knowledge.lastCommand
-            knowledge.lastCommand==null -> null
-            else -> state.value.lastAccepted()
-        }
+        db.dao().cache(CacheRow("missingSince",missingSince.orEmpty(),now))
         db.dao().cache(CacheRow("accepted",Wire.encodeToString(accepted),now))
         val unresolved=db.dao().unresolved().size
-        mutable.update { it.copy(accepted=accepted,connectionFailures=0,status=status,sensorFailure=sensorFailure,settings=settings,connected=true,authRequired=false,
+        mutable.update { it.copy(accepted=accepted,missingSince=missingSince,connectionFailures=0,status=status,sensorFailure=sensorFailure,settings=settings,connected=true,authRequired=false,
             uncertainMutation=false,errorCode=null,errorMessage=null,updatedAt=now,unresolvedCommands=unresolved) }
     }
     private suspend fun intentTime(): String {
@@ -135,14 +140,14 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         refresh()
     }
     suspend fun command(power: DesiredAcStatePower, setpoint: Double? = null, mode: CommonSeason? = null) = action {
-        refreshOrThrow()
+        // A manual stop must not wait for event pagination.
+        refreshOrThrow(recoverHistory=false)
         val current=state.value
         require(power==DesiredAcStatePower.off || (current.status?.automationPermission?.allowed==true && current.status.automationPermission.expiresAt?.let { Instant.parse(it) > requireNotNull(serverNow()) }==true))
         val season=mode ?: current.settings?.settings?.season ?: CommonSeason.heat
         val last=current.status?.acKnowledge?.lastCommand
         val desired=if(power==DesiredAcStatePower.off && last!=null) last.copy(power=power) else
             DesiredAcState(power,season,setpoint ?: if(season==CommonSeason.heat)22.0 else 27.0,DesiredAcStateFan.auto)
-        require(desired.setpointC in 16.0..30.0 && desired.setpointC*2 == kotlin.math.floor(desired.setpointC*2))
         val request=CommandRequest(identity().installEpoch,intentTime(),desired)
         val key=newId(); val lookup=CommandLookup(key,Wire.encodeToString(request),request.clientCreatedAt)
         db.dao().command(lookup) // store for result lookup, never for delayed dispatch
@@ -150,15 +155,20 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
             db.dao().command(lookup.copy(unresolved=false));throw e
         }
         saveCommand(lookup,ack)
-        if(ack.result==CommonCommandResult.api_accepted) {
-            db.dao().cache(CacheRow("accepted",Wire.encodeToString(ack.desiredState),utc(clock.wallNow())))
-            mutable.update { it.copy(accepted=ack.desiredState) }
-        }
         refresh()
         ack
     }
+    private suspend fun rememberAccepted(candidate: AcceptedCommand?) {
+        if(candidate==null)return
+        refreshLock.withLock {
+            val accepted=newer(state.value.accepted,candidate)
+            db.dao().cache(CacheRow("accepted",Wire.encodeToString(accepted),utc(clock.wallNow())))
+            mutable.update { it.copy(accepted=accepted) }
+        }
+    }
     private suspend fun saveCommand(lookup: CommandLookup, ack: CommandRecord) {
         require(ack.source==CommandRecordSource.manual)
+        rememberAccepted(ack.acceptedCommand())
         db.dao().command(lookup.copy(commandId=ack.commandId,unresolved=ack.result in listOf(CommonCommandResult.prepared,CommonCommandResult.issuing)))
         val unresolved=db.dao().unresolved().size
         mutable.update { it.copy(command=ack,unresolvedCommands=unresolved) }
@@ -166,7 +176,11 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
     /** Explicit history lookup: GET only, including terminal outcome_unknown records. */
     suspend fun checkCommandResult(commandId: String) = action {
         val ack=api.command(commandId)
-        mutable.update {it.copy(command=ack)}
+        require(ack.commandId==commandId)
+        rememberAccepted(ack.acceptedCommand())
+        mutable.update {it.copy(command=ack,events=it.events.map { event ->
+            if(event is EventsItem.Command && event.data.commandId==commandId) EventsItem.Command(ack) else event
+        })}
         refresh()
     }
     suspend fun reconcileCommands() = action {
@@ -209,6 +223,7 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
     suspend fun loadEvents(more: Boolean = false) {
         try {
             val response=api.events(if(more)state.value.nextCursor else null)
+            rememberAccepted(response.items.latestAccepted())
             if(!more) db.dao().cache(CacheRow("events",Wire.encodeToString(response),utc(clock.wallNow())))
             mutable.update { it.copy(events=if(more)it.events+response.items else response.items,nextCursor=response.nextCursor,eventsUpdatedAt=utc(clock.wallNow())) }
         } catch(e: Exception) { failure(e,false) }
@@ -234,7 +249,7 @@ fun List<EventsItem>.withReceipt(ack:JobsReceiptResponse)=map {
 /** An HTTP rejection confirms the request outcome and keeps the server's short reason visible. */
 fun ClimateState.withFailure(error: Throwable, mutating: Boolean): ClimateState {
     val apiError=error as? ApiException
-    return copy(connected=if(error.isConnectionFailure()) false else connected,
+    return copy(connected=if(apiError?.status==401 || error.isConnectionFailure()) false else connected,
         connectionFailures=if(error.isConnectionFailure()) connectionFailures+1 else 0,
         authRequired=apiError?.status==401 || authRequired,
         uncertainMutation=mutating && apiError==null,
@@ -244,12 +259,50 @@ fun ClimateState.withFailure(error: Throwable, mutating: Boolean): ClimateState 
 
 private fun Throwable.isConnectionFailure() = this is IOException && (this !is ApiException || status>=500)
 
-fun ClimateState.lastAccepted(): DesiredAcState? {
-    val knowledge=status?.acKnowledge
-    if(accepted!=null)return accepted
-    if(knowledge?.lastCommandResult==CommonCommandResult.api_accepted) return knowledge.lastCommand
-    if(knowledge?.lastCommand==null)return null
-    return events.filterIsInstance<EventsItem.Command>()
-        .filter { it.data.result==CommonCommandResult.api_accepted }
-        .maxByOrNull { Instant.parse(it.data.preparedAt) }?.data?.desiredState
+fun ClimateState.nextMissingSince(next: Status): String? =
+    if(next.sensor!=null) null else missingSince ?: next.serverTime
+
+@kotlinx.serialization.Serializable
+data class AcceptedCommand(val desired: DesiredAcState, val at: String?, val id: String? = null)
+
+fun decodeAccepted(body: String): AcceptedCommand? = runCatching {
+    Wire.decodeFromString<AcceptedCommand?>(body)
+}.recoverCatching {
+    // Legacy rows have no timestamp and lose to any dated observation.
+    AcceptedCommand(Wire.decodeFromString<DesiredAcState>(body),null)
+}.getOrNull()
+
+private fun CommandRecord.acceptedCommand() = if(result==CommonCommandResult.api_accepted)
+    AcceptedCommand(desiredState,dispatchedAt ?: preparedAt,commandId) else null
+
+private fun StatusAcKnowledge.acceptedCommand() =
+    if(lastCommandResult==CommonCommandResult.api_accepted && lastCommand!=null)
+        AcceptedCommand(lastCommand,lastCommandAt) else null
+
+private fun newer(a: AcceptedCommand?, b: AcceptedCommand?): AcceptedCommand? = when {
+    a==null -> b
+    b==null -> a
+    a.at==null -> b
+    b.at==null -> a
+    Instant.parse(b.at)>Instant.parse(a.at) -> b
+    b.at==a.at && a.id==null -> b
+    else -> a
 }
+
+private fun List<EventsItem>.latestAccepted() = asSequence().filterIsInstance<EventsItem.Command>()
+    .mapNotNull { it.data.acceptedCommand() }.maxByOrNull { Instant.parse(it.at) }
+
+// Events are newest first. Keep this lookup independent of the user's history cursor.
+internal suspend fun findAccepted(cached: AcceptedCommand?, page: suspend (String?)->EventsResponse): AcceptedCommand? {
+    var cursor:String?=null
+    do {
+        val response=page(cursor)
+        response.items.latestAccepted()?.let { return newer(cached,it) }
+        if(cached?.at!=null && response.items.lastOrNull()?.let { Instant.parse(eventTime(it))<Instant.parse(cached.at) }==true) break
+        cursor=response.nextCursor
+    } while(cursor!=null)
+    return cached
+}
+
+fun ClimateState.latestAccepted() = newer(newer(accepted,status?.acKnowledge?.acceptedCommand()),events.latestAccepted())
+fun ClimateState.lastAccepted() = latestAccepted()?.desired

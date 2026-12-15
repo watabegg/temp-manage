@@ -45,4 +45,35 @@ class AndroidSurfaceTest {
         assertTrue(preview.contains("SettingsEditor("))
         assertTrue(source("ui/SettingsAndSetup").contains("repeat(4)"))
     }
+    @Test fun editsAreIndependentOfMessageVisibility() {
+        val remote=source("ui/Remote")
+        assertFalse(remote.contains("remember(last,season,rejection)"))
+        assertTrue(remote.contains("remember(last,season,reset"))
+    }
+    @Test fun detailOffersResultLookupAndReason() {
+        val detail=source("ui/HomeAndHistory").substringAfter("fun DetailScreen").substringBefore("fun AwayScreen")
+        assertTrue(detail.contains("common_check_result"))
+        assertTrue(detail.contains("messageJa"))
+        assertTrue(detail.contains("commandResultLabel"))
+    }
+    @Test fun pauseAndResumeUseTimedRejection() {
+        val session=source("ui/ClimateViewModel").substringAfter("fun session(").substringBefore("fun saveSettings")
+        assertTrue(session.contains("reject("))
+        assertFalse(session.contains("rejection.value="))
+    }
+    @Test fun sendingKeepsActionLabelAndAnnouncesProgress() {
+        val button=source("ui/Remote").substringAfter("Button({send(").substringBefore("if(control")
+        assertTrue(button.contains("stateDescription"))
+        assertFalse(button.contains("else Text("))
+    }
+    @Test fun warningAnnouncesChangesPolitely() {
+        assertTrue(source("ui/Remote").substringAfter("fun WarningStrip").substringBefore("fun HomeScreen").contains("liveRegion=LiveRegionMode.Polite"))
+    }
+    @Test fun diagnosticsTranslateCodesAndKeepRawCopy() {
+        val diag=source("ui/DiagnosticsScreen")
+        assertFalse(diag.contains("lastCommandResult?.name"))
+        assertFalse(diag.substringBefore("val payload").contains("reasonCode.name"))
+        assertTrue(diag.contains("Status.serializer()"))
+        assertTrue(root.resolve("res/values/strings.xml").readText().contains("最後の送信結果"))
+    }
 }

@@ -106,15 +106,48 @@ fun manualEnabled(state: ClimateState,vm: ClimateViewModel) = canSendManual(stat
     Text(eventTitle(event),style=MaterialTheme.typography.titleSmall)
     Text(eventReason(event),style=MaterialTheme.typography.bodyMedium)
 }
+fun commandResultLabel(result: CommonCommandResult) = when(result) {
+    CommonCommandResult.api_accepted -> R.string.command_accepted
+    CommonCommandResult.outcome_unknown -> R.string.command_unknown
+    CommonCommandResult.failed_definite -> R.string.history_badge_failed
+    CommonCommandResult.prepared -> R.string.history_command_prepared
+    CommonCommandResult.issuing -> R.string.history_command_issuing
+    CommonCommandResult.cancelled -> R.string.history_command_cancelled
+}
+
+fun ClimateState.latestEvent(selected: EventsItem): EventsItem = when(selected) {
+    is EventsItem.Notification -> events.filterIsInstance<EventsItem.Notification>()
+        .firstOrNull{it.data.notificationId==selected.data.notificationId} ?: selected
+    is EventsItem.Command -> {
+        val id=selected.data.commandId
+        val history=events.filterIsInstance<EventsItem.Command>().firstOrNull { it.data.commandId==id }?.data
+        val lookup=command?.takeIf { it.commandId==id }
+        val latest=listOfNotNull(history,lookup,selected.data).maxBy {
+            when(it.result) {
+                CommonCommandResult.prepared -> 0
+                CommonCommandResult.issuing -> 1
+                CommonCommandResult.outcome_unknown -> 2
+                else -> 3
+            }
+        }
+        EventsItem.Command(latest)
+    }
+    is EventsItem.Decision -> selected
+}
+
 @Composable fun DetailScreen(vm: ClimateViewModel) {
     val event by vm.selectedEvent.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
     event?.let { selected ->
-        val latest=if(selected is EventsItem.Notification) state.events.filterIsInstance<EventsItem.Notification>()
-            .firstOrNull{it.data.notificationId==selected.data.notificationId} ?: selected else selected
+        val latest=state.latestEvent(selected)
         Section(R.string.history_detail_result){
             EventSummary(latest)
-            if(latest is EventsItem.Command && latest.data.result==CommonCommandResult.failed_definite)Label(R.string.history_badge_failed)
+            if(latest is EventsItem.Command) {
+                Label(commandResultLabel(latest.data.result))
+                Text(latest.data.messageJa)
+                if(latest.data.result==CommonCommandResult.outcome_unknown)
+                    Action(R.string.common_check_result,state.connected&&!state.busy){vm.reconcile(latest.data.commandId)}
+            }
         }
         latest.decision(state.events)?.let { decision ->
             Section(R.string.history_detail_context) {

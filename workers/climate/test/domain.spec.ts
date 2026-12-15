@@ -42,7 +42,7 @@ const base = (): CandidateInput => ({
   sensor: reading(),
   sensorUsable: true,
   settings: structuredClone(DEFAULT_SETTINGS),
-  capability: { minC: 16, maxC: 30, stepC: 1, verified: true },
+  capability: { minC: 16, maxC: 32, stepC: 1, verified: true },
   lastCommand: null,
   commandsLastHour: 0,
   offCommandsLastHour: 0,

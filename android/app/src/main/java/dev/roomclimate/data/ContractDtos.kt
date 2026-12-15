@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonClassDiscriminator
 
-const val CONTRACT_SCHEMA_SHA = "be780b6c6ce2068562dde44a0182566ba0c44e74d165df79317d1828acba4595"
+const val CONTRACT_SCHEMA_SHA = "a6b7ff6a8b49ab58873a4287e9b93ad4518349619e5e1567fcd671e987868578"
 
 @Serializable
 data class CommandRequest(
@@ -92,7 +92,7 @@ data class DesiredAcState(
     val mode: dev.roomclimate.data.CommonSeason,
     val setpointC: Double,
     val fan: DesiredAcStateFan
-) { init { require(setpointC.isFinite()); require(setpointC >= 16); require(setpointC <= 30); require(java.math.BigDecimal.valueOf(setpointC).remainder(java.math.BigDecimal.valueOf(0.5)).signum() == 0) } }
+) { init { require(setpointC.isFinite()); require(setpointC >= 16); require(setpointC <= 32); require(java.math.BigDecimal.valueOf(setpointC).remainder(java.math.BigDecimal.valueOf(1)).signum() == 0) } }
 
 @Serializable
 enum class DeviceRegisterRequestNotificationDestinationType { `fid` }

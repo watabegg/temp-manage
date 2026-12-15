@@ -13,6 +13,87 @@ class UiPresentationTest {
     private val now=Instant.parse("2026-12-15T00:00:00Z")
     private val fixture=Wire.decodeFromJsonElement<Status>(Wire.parseToJsonElement(File(System.getProperty("contractsDir"),"fixtures/status-home.json").readText()).jsonObject.getValue("response").jsonObject.getValue("body"))
     private val normal=ClimateState(status=fixture.copy(control=SessionState(CommonMode.auto,true,false,null)),settings=SettingsResponse("settings_ui",1,2,defaultSettings()),connected=true)
+    private val ack get()=Wire.decodeFromJsonElement<CommandRecord>(Wire.parseToJsonElement(
+        File(System.getProperty("contractsDir"),"fixtures/command-get-ok.json").readText()
+    ).jsonObject.getValue("response").jsonObject.getValue("body"))
+
+    @Test fun unseenAcceptedStartOverridesCachedStopAfterRejectedStop() {
+        val start=ack.desiredState
+        val stop=start.copy(power=DesiredAcStatePower.off)
+        val failed=fixture.copy(acKnowledge=fixture.acKnowledge.copy(lastCommand=stop,lastCommandResult=CommonCommandResult.failed_definite))
+        val state=ClimateState(status=failed,accepted=decodeAccepted(Wire.encodeToString(DesiredAcState.serializer(),stop)),events=listOf(EventsItem.Command(ack)))
+        assertEquals(start,state.lastAccepted())
+    }
+    @Test fun recoverMissedStartAcrossPagesAndRestart()=runTest {
+        val stop=ack.desiredState.copy(power=DesiredAcStatePower.off)
+        val old=AcceptedCommand(stop,utc(now.minusSeconds(120)),"old")
+        val rejected=ack.copy(commandId="failed",desiredState=stop,result=CommonCommandResult.failed_definite,preparedAt=utc(now.plusSeconds(30)))
+        val recovered=findAccepted(old) { cursor ->
+            if(cursor==null) EventsResponse("first",listOf(EventsItem.Command(rejected)),"next")
+            else EventsResponse("second",listOf(EventsItem.Command(ack)),null)
+        }
+        val restored=decodeAccepted(Wire.encodeToString(AcceptedCommand.serializer(),requireNotNull(recovered)))
+        assertEquals(ack.commandId,restored?.id)
+        assertEquals(ack.desiredState,ClimateState(accepted=restored).lastAccepted())
+        val recent=old.copy(at=utc(now.plusSeconds(60)))
+        assertEquals(stop,ClimateState(accepted=recent,events=listOf(EventsItem.Command(ack))).lastAccepted())
+    }
+    @Test fun detailFollowsLookupByIdEvenWhenHistoryIsStaleOrPagedOut() {
+        val selected=EventsItem.Command(ack.copy(result=CommonCommandResult.outcome_unknown))
+        val resolved=EventsItem.Command(ack)
+        assertEquals(resolved,ClimateState(command=ack,events=listOf(selected)).latestEvent(selected))
+        assertEquals(resolved,ClimateState(command=ack).latestEvent(selected))
+        assertEquals(selected,ClimateState(command=ack.copy(commandId="other")).latestEvent(selected))
+        assertEquals(6,CommonCommandResult.entries.map(::commandResultLabel).distinct().size)
+    }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun onlyManualFailureResetsEditsAndEachMessageGetsFiveSeconds()=runTest {
+        val feedback=RemoteFeedback(this)
+        feedback.reject("拒否",manual=true)
+        assertEquals(1,feedback.resetEdits.value)
+        feedback.reject(null) // Immediately adjust again.
+        assertNull(feedback.rejection.value)
+        assertEquals(1,feedback.resetEdits.value)
+        feedback.reject("拒否",manual=true)
+        advanceTimeBy(5000)
+        runCurrent()
+        assertNull(feedback.rejection.value)
+        assertEquals(2,feedback.resetEdits.value)
+        feedback.reject("停止できません")
+        advanceTimeBy(4000)
+        feedback.reject("停止できません")
+        advanceTimeBy(4999)
+        assertEquals("停止できません",feedback.rejection.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertNull(feedback.rejection.value)
+        assertEquals(2,feedback.resetEdits.value)
+    }
+    @Test fun diagnosticCopyKeepsOriginalCodesAndStatusFields() {
+        val payload=Wire.parseToJsonElement(diagnosticPayload(normal.copy(sensorFailure="timeout"))).jsonObject
+        assertEquals("auto",payload.getValue("control").jsonObject.getValue("mode").jsonPrimitive.content)
+        assertEquals("timeout",payload.getValue("sensorFailure").jsonPrimitive.content)
+        assertEquals(Wire.encodeToJsonElement(Status.serializer(),normal.status!!).jsonObject["diagnostics"],payload["diagnostics"])
+    }
+    @Test fun expiredCredentialsOpenConnection() {
+        val expired=normal.withFailure(ApiException(401,null),false)
+        assertFalse(expired.connected)
+        assertEquals(Screen.Connection,warning(expired,now,false,false)?.target)
+    }
+    @Test fun missingReadingsWarnAfterFifteenMinutes() {
+        val empty=fixture.copy(sensor=null,serverTime=utc(now))
+        val missing=normal.copy(status=empty,missingSince=normal.nextMissingSince(empty))
+        assertEquals(utc(now),missing.nextMissingSince(empty.copy(serverTime=utc(now.plusSeconds(800)))))
+        assertNull(missing.nextMissingSince(fixture))
+        assertNull(warning(missing,now.plusSeconds(899),false,false))
+        assertEquals(Warning.Sensor,warning(missing,now.plusSeconds(900),false,false))
+    }
+    @Test fun acRangeIsWholeDegrees() {
+        for(t in listOf(16.0,31.0,32.0)) DesiredAcState(DesiredAcStatePower.on,CommonSeason.heat,t,DesiredAcStateFan.auto)
+        for(t in listOf(15.0,22.5,33.0)) assertThrows(IllegalArgumentException::class.java) {
+            DesiredAcState(DesiredAcStatePower.on,CommonSeason.heat,t,DesiredAcStateFan.auto)
+        }
+    }
     @Test fun warningsRequireEvidenceAndShowOnlyTheHighestPriority() {
         assertNull(warning(ClimateState(),now,false,false))
         val failed=ClimateState().withFailure(java.io.IOException(),false)
@@ -31,7 +112,7 @@ class UiPresentationTest {
         val previous=DesiredAcState(DesiredAcStatePower.on,CommonSeason.heat,22.0,DesiredAcStateFan.auto)
         val status=fixture.copy(acKnowledge=fixture.acKnowledge.copy(lastCommand=previous.copy(power=DesiredAcStatePower.off),lastCommandResult=CommonCommandResult.failed_definite))
         assertNull(ClimateState(status=status).lastAccepted())
-        assertEquals(previous,ClimateState(status=status,accepted=previous).lastAccepted())
+        assertEquals(previous,ClimateState(status=status,accepted=AcceptedCommand(previous,null)).lastAccepted())
         assertEquals(DesiredAcStatePower.off,ClimateState(status=status.copy(acKnowledge=status.acKnowledge.copy(lastCommandResult=CommonCommandResult.api_accepted))).lastAccepted()?.power)
     }
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

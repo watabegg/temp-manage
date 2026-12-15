@@ -335,7 +335,7 @@ it.each(["predictive", "energy"] as const)(
         sensor: reading(20.2, c.now),
         sensorUsable: true,
         settings: DEFAULT_SETTINGS,
-        capability: { verified: true, minC: 16, maxC: 30, stepC: 1 },
+        capability: { verified: true, minC: 16, maxC: 32, stepC: 1 },
         lastCommand: null,
         commandsLastHour: 0,
         offCommandsLastHour: 0,

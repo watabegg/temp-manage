@@ -21,6 +21,7 @@ fun staleMinutes(sensor: SensorReading?, now: Instant): Long? = sensor?.let {
 }
 
 enum class Warning(val label:Int,val target:Screen) {
+    Auth(R.string.auth_required,Screen.Connection),
     Sensor(R.string.check_sensor,Screen.Diagnostics),
     Server(R.string.check_server,Screen.Connection),
     Location(R.string.check_location,Screen.Permissions),
@@ -28,6 +29,10 @@ enum class Warning(val label:Int,val target:Screen) {
 }
 
 fun warning(state:ClimateState,now:Instant,locationLost:Boolean,notificationsLost:Boolean) = when {
+    state.authRequired -> Warning.Auth
+    state.status!=null && state.status.sensor==null && (state.missingSince ?: state.updatedAt)?.let {
+        Duration.between(Instant.parse(it),now).toMinutes()>=15
+    }==true -> Warning.Sensor
     staleMinutes(state.status?.sensor,now)!=null -> Warning.Sensor
     state.connectionFailures>=2 -> Warning.Server
     locationLost -> Warning.Location
@@ -37,7 +42,7 @@ fun warning(state:ClimateState,now:Instant,locationLost:Boolean,notificationsLos
 
 @Composable fun WarningStrip(warning: Warning,open:(Screen)->Unit) {
     val colors=MaterialTheme.colorScheme
-    Surface(onClick={open(warning.target)},color=colors.tertiaryContainer,contentColor=colors.onTertiaryContainer) {
+    Surface(onClick={open(warning.target)},modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=colors.tertiaryContainer,contentColor=colors.onTertiaryContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Glyph(ClimateGlyph.Error,Modifier.size(18.dp))
@@ -48,24 +53,25 @@ fun warning(state:ClimateState,now:Instant,locationLost:Boolean,notificationsLos
 }
 
 @Composable fun HomeScreen(vm:ClimateViewModel,state:ClimateState,now:Instant) {
-    val sending by vm.sending.collectAsStateWithLifecycle()
-    val rejection by vm.rejection.collectAsStateWithLifecycle()
+    val reset by vm.remoteFeedback.resetEdits.collectAsStateWithLifecycle()
+    val pending by vm.sending.collectAsStateWithLifecycle()
+    val rejection by vm.remoteFeedback.rejection.collectAsStateWithLifecycle()
     val serverNow=vm.repository.serverNow()
     HomeContent(state,now,canSendManual(state,false,serverNow),canSendManual(state,true,serverNow),
-        sending,rejection,vm::send,vm::adjust,{vm.session(if(it)"resume" else "pause")},{vm.open(Screen.Mode)})
+        pending!=null,rejection,vm::send,vm::adjust,{vm.session(if(it)"resume" else "pause")},{vm.open(Screen.Mode)},reset,pending)
 }
 
 @Composable fun HomeContent(state:ClimateState,now:Instant,enabled:Boolean,onEnabled:Boolean,
     sending:Boolean,rejection:String?,send:(DesiredAcState)->Unit,adjust:(DesiredAcState)->Unit,
-    automate:(Boolean)->Unit,settings:()->Unit) {
+    automate:(Boolean)->Unit,settings:()->Unit,reset:Int=0,pending:DesiredAcState?=null) {
     val sensor=state.status?.sensor
     val control=state.status?.control
     val last=state.lastAccepted()
     val running=last?.power==DesiredAcStatePower.on
     val season=state.settings?.settings?.season ?: CommonSeason.heat
     val initial=last?.takeIf{it.power==DesiredAcStatePower.on}?.mode ?: season
-    var mode by remember(last,season,rejection) { mutableStateOf(initial) }
-    var temperature by remember(last,season,rejection) {
+    var mode by remember(last,season,reset) { mutableStateOf(initial) }
+    var temperature by remember(last,season,reset) {
         mutableDoubleStateOf(Math.round(last?.takeIf{it.mode==initial}?.setpointC ?: if(initial==CommonSeason.heat)22.0 else 27.0).toDouble().coerceIn(AC_MIN_C,AC_MAX_C))
     }
     fun desired()=DesiredAcState(DesiredAcStatePower.on,mode,temperature,DesiredAcStateFan.auto)
@@ -111,15 +117,22 @@ fun warning(state:ClimateState,now:Instant,locationLost:Boolean,notificationsLos
                     Text(number(temperature)+"℃",style=type.headlineLarge,fontSize=32.sp,lineHeight=40.sp)
                     StepButton("＋",R.string.raise,editable && temperature<AC_MAX_C){step(AC_STEP_C)}
                 }
+                val progress=stringResource(R.string.history_command_issuing)
+                val action=when {
+                    pending?.power==DesiredAcStatePower.off || (pending==null && running) -> R.string.stop_ac
+                    (pending?.mode ?: mode)==CommonSeason.heat -> R.string.start_heat
+                    else -> R.string.start_cool
+                }
                 Button({send(if(running)desired().copy(power=DesiredAcStatePower.off) else desired())},
                     enabled=!sending && if(running)enabled else onEnabled,
-                    modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),shape=MaterialTheme.shapes.medium) {
-                    if(sending)CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
-                    else Text(stringResource(when {
-                        running -> R.string.stop_ac
-                        mode==CommonSeason.heat -> R.string.start_heat
-                        else -> R.string.start_cool
-                    }),style=type.titleMedium)
+                    modifier=Modifier.fillMaxWidth().heightIn(min=56.dp).semantics {
+                        if(sending)stateDescription=progress
+                    },shape=MaterialTheme.shapes.medium) {
+                    if(sending) {
+                        CircularProgressIndicator(Modifier.size(24.dp).clearAndSetSemantics {},strokeWidth=2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(stringResource(action),style=type.titleMedium)
                 }
             }
         }
@@ -146,5 +159,5 @@ fun warning(state:ClimateState,now:Instant,locationLost:Boolean,notificationsLos
 }
 // The AC accepts whole degrees only (SwitchBot IR setAll); keep in step with the Workers AC_MIN_C/AC_MAX_C/AC_STEP_C.
 private const val AC_MIN_C=16.0
-private const val AC_MAX_C=30.0
+private const val AC_MAX_C=32.0
 private const val AC_STEP_C=1.0

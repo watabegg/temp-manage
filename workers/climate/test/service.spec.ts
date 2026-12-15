@@ -161,6 +161,21 @@ describe("persistent executor and scheduler faults", () => {
       expect(repo.runtime().revision).toBe(revision);
       expect(repo.latestSensor()?.measuredAt).toBeNull();
     }));
+  it.each([16, 31, 32])("accepts whole AC setpoints at %i°C", (setpointC) =>
+    harness(async (s, p, c) => {
+      const desiredState = { ...off, setpointC };
+      expect(V.DesiredAcState(desiredState)).toBe(true);
+      const ack = await s.manual(
+        { installEpoch: "epoch_test", clientCreatedAt: iso(c.now), desiredState },
+        "key_setpoint",
+        "r",
+      );
+      expect(ack.result).toBe("api_accepted");
+    }),
+  );
+  it.each([15, 22.5, 33])("rejects invalid AC setpoint %s°C", (setpointC) => {
+    expect(V.DesiredAcState({ ...on, setpointC })).toBe(false);
+  });
   it("T07 T20 T27 accepted replay precedes intent expiry; changed payload is 409", () =>
     harness(async (s, p, c) => {
       const body = {

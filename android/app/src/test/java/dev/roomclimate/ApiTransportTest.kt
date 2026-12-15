@@ -75,7 +75,7 @@ class ApiTransportTest {
             val body=fixture.jsonObject.getValue("response").jsonObject.getValue("body").toString()
             server.enqueue(MockResponse().setBody(body))
             val api=ClimateApi({server.url("/").toString()},{"fixture-only"})
-            val request=CommandRequest("epoch","2026-12-15T00:00:00Z",DesiredAcState(DesiredAcStatePower.on,CommonSeason.heat,22.0,DesiredAcStateFan.auto))
+            val request=CommandRequest("epoch","2026-12-15T00:00:00Z",DesiredAcState(DesiredAcStatePower.on,CommonSeason.heat,32.0,DesiredAcStateFan.auto))
             val ack=sendCommandWithRecovery(api,request,"stable-key")
             assertEquals(CommonCommandResult.api_accepted,ack.result)
             val first=server.takeRequest();val second=server.takeRequest()

@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => {
         WEATHER_LONGITUDE: bindings.text<string>(""),
         SENSOR_LATENCY_VERIFIED: bindings.text<string>("false"),
         AC_MIN_C: bindings.text<string>("16"),
-        AC_MAX_C: bindings.text<string>("30"),
+        AC_MAX_C: bindings.text<string>("32"),
         AC_STEP_C: bindings.text<string>("1"),
         AC_CAPABILITY_VERIFIED: bindings.text<string>("true"),
         DAILY_TOKEN_LIMIT: bindings.text<string>("400000"),

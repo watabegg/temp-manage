@@ -44,7 +44,7 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     }
     fun open(value: Screen) {
         repository.clearNotice()
-        rejection.value=null
+        remoteFeedback.reject(null)
         localMessage.value=null
         observedSetup=true
         screen.value=value
@@ -67,8 +67,6 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
             ClimateWork.reconcile(context)
             if(graph.config.current().baseUrl.isNotEmpty()) {
                 repository.refresh()
-                val knowledge=state.value.status?.acKnowledge
-                if(knowledge?.lastCommand!=null && knowledge.lastCommandResult!=CommonCommandResult.api_accepted) repository.loadEvents()
             }
             pendingEvents.value=graph.db.dao().pendingCount()
         }
@@ -98,10 +96,11 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
         }
     }
     fun session(action: String,mode: CommonMode?=null,armed: Boolean=false,until: Instant?=null) {
-        rejection.value=null
-        viewModelScope.launch(Dispatchers.IO) {
-            if(repository.session(action,mode,armed,until)==null && action in listOf("pause","resume"))
-                rejection.value=state.value.errorMessage ?: graph.context.getString(R.string.error_send_failed)
+        remoteFeedback.reject(null)
+        viewModelScope.launch {
+            val result=withContext(Dispatchers.IO) { repository.session(action,mode,armed,until) }
+            if(result==null && action in listOf("pause","resume"))
+                remoteFeedback.reject(state.value.errorMessage ?: graph.context.getString(R.string.error_send_failed))
         }
     }
     fun saveSettings(values: SettingsValues,expectedVersion: Long,done: ()->Unit = {}) {
@@ -114,17 +113,11 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
                 withContext(Dispatchers.Main){back()}
         }
     }
-    val sending=MutableStateFlow(false)
-    val rejection=MutableStateFlow<String?>(null)
+    internal val remoteFeedback=RemoteFeedback(viewModelScope)
+    val sending=MutableStateFlow<DesiredAcState?>(null)
     private val adjustment=TemperatureAdjustment(viewModelScope)
-    private var rejectionClear: kotlinx.coroutines.Job?=null
-    private fun reject(message: String?) {
-        rejectionClear?.cancel()
-        rejection.value=message
-        if(message!=null) rejectionClear=viewModelScope.launch { kotlinx.coroutines.delay(5000);if(rejection.value==message)rejection.value=null }
-    }
     fun adjust(desired: DesiredAcState) {
-        rejection.value=null
+        remoteFeedback.reject(null)
         adjustment.cancel()
         val before=state.value.lastAccepted()
         if(before?.power!=DesiredAcStatePower.on || desired.setpointC==before.setpointC)return
@@ -134,18 +127,18 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
     }
     fun send(desired: DesiredAcState) {
         adjustment.cancel()
-        if(sending.value)return
-        sending.value=true
-        rejection.value=null
+        if(sending.value!=null)return
+        sending.value=desired
+        remoteFeedback.reject(null)
         viewModelScope.launch {
             try {
                 val ack=withContext(Dispatchers.IO) { repository.command(desired.power,desired.setpointC,desired.mode) }
-                reject(when(ack?.result) {
+                remoteFeedback.reject(when(ack?.result) {
                     CommonCommandResult.api_accepted -> null
                     null -> state.value.errorMessage ?: graph.context.getString(R.string.error_send_failed)
                     else -> ack.messageJa
-                })
-            } finally { sending.value=false }
+                },manual=true)
+            } finally { sending.value=null }
         }
     }
     fun stop() {
@@ -204,6 +197,23 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
                 }
                 localMessage.value=R.string.export_done
             } catch(e: Exception){if(e is CancellationException)throw e;localMessage.value=R.string.export_failed}
+        }
+    }
+}
+
+internal class RemoteFeedback(private val scope: CoroutineScope) {
+    val resetEdits=MutableStateFlow(0)
+    val rejection=MutableStateFlow<String?>(null)
+    private var timer: Job?=null
+
+    fun reject(message: String?,manual: Boolean=false) {
+        timer?.cancel()
+        rejection.value=message
+        if(message==null)return
+        if(manual)resetEdits.value++
+        timer=scope.launch {
+            delay(5000)
+            rejection.value=null
         }
     }
 }

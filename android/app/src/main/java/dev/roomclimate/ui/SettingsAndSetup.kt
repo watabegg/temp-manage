@@ -236,7 +236,7 @@ fun modeLabel(mode: CommonMode?) = when(mode){CommonMode.auto->R.string.settings
     }
     HorizontalDivider()
     PreferenceSection(R.string.settings_group_data) {
-        SettingsRow(R.string.connection,stringResource(if(state.connected)R.string.setup_check_server_ok else R.string.disconnected)){open(Screen.Connection)}
+        SettingsRow(R.string.connection,stringResource(when { state.authRequired -> R.string.auth_required; state.connected -> R.string.setup_check_server_ok; else -> R.string.disconnected })){open(Screen.Connection)}
         SettingsRow(R.string.settings_diagnostics_label,stringResource(if(state.status?.diagnostics?.providerHealth?.rules==CommonHealth.healthy)R.string.settings_diagnostics_ok else R.string.settings_diagnostics_warn)){open(Screen.Diagnostics)}
         SettingsRow(R.string.settings_morning_log_label){open(Screen.Morning)}
         SettingsRow(R.string.settings_export_license_label){open(Screen.Data)}

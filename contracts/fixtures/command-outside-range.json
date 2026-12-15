@@ -14,7 +14,7 @@
       "desiredState": {
         "power": "on",
         "mode": "heat",
-        "setpointC": 31,
+        "setpointC": 33,
         "fan": "auto"
       }
     }

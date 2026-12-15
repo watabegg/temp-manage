@@ -15,7 +15,7 @@
 ### 2. 環境分離と初期安全設定
 - `staging` と `production` で Worker 名（`room-climate-staging` / `room-climate-production`、`room-climate-gateway-staging` / `room-climate-gateway-production`）、Durable Object の対象 Worker、Service Binding（`GATEWAY`）、Secret 領域を分離する。
 - `room-climate-gateway` は `workersDev: false`、`previewUrls: false` とし、route や独自ドメインを持たせない。`staging` の `ACTUATION_MODE` は `fake`（`FakeAcPort` と Gateway 側の拒否動作）とし、`production` のみ `live` とする。
-- 初期値として `SENSOR_LATENCY_VERIFIED='false'`、`AC_CAPABILITY_VERIFIED='false'`、`AC_MIN_C='16'`、`AC_MAX_C='30'`、`AC_STEP_C='1'`、アプリ設定の sleep extension 無効、制御モード shadow、armed 無効を設定し、実機確認と利用者設定の反映までは実制御を行わない。
+- 初期値として `SENSOR_LATENCY_VERIFIED='false'`、`AC_CAPABILITY_VERIFIED='false'`、`AC_MIN_C='16'`、`AC_MAX_C='32'`、`AC_STEP_C='1'`、アプリ設定の sleep extension 無効、制御モード shadow、armed 無効を設定し、実機確認と利用者設定の反映までは実制御を行わない。
 
 ### 3. 在室判定と睡眠許可（`presence.ts`）
 - 在室（`home`）の鮮度は「サーバ受信時刻 − 観測経過時間（`observationAgeMs`）」で算出し、端末の壁時計による更新を認めない。
