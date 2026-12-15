@@ -22,7 +22,7 @@ describe("SwitchBot gateway boundary", () => {
         statusCode: 100,
         message: "success",
         body: {
-          deviceId: "METER-ID",
+          deviceId: "meter-fixture",
           deviceType: "Meter",
           temperature: 22.3,
           humidity: 45,

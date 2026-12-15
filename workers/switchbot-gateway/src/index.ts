@@ -23,7 +23,7 @@ export default class Gateway extends WorkerEntrypoint<Env> {
           await switchbotRequest(
             this.env.SWITCHBOT_TOKEN,
             this.env.SWITCHBOT_SECRET,
-            this.env.METER_DEVICE_ID,
+            this.env.SWITCHBOT_METER_ID,
             null,
             signal,
           ),
@@ -69,7 +69,7 @@ export default class Gateway extends WorkerEntrypoint<Env> {
         switchbotRequest(
           this.env.SWITCHBOT_TOKEN,
           this.env.SWITCHBOT_SECRET,
-          this.env.AC_DEVICE_ID,
+          this.env.SWITCHBOT_AC_ID,
           command(desired),
           signal,
         ),

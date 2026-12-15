@@ -57,12 +57,12 @@ export default defineConfig({
             bindings: {
               SWITCHBOT_TOKEN: "fixture-token",
               SWITCHBOT_SECRET: "fixture-secret",
-              METER_DEVICE_ID: "METER-ID",
+              SWITCHBOT_METER_ID: "meter-fixture",
             },
             outboundService: async (request) => {
               if (
                 request.url !==
-                  "https://api.switch-bot.com/v1.1/devices/METER-ID/status" ||
+                  "https://api.switch-bot.com/v1.1/devices/meter-fixture/status" ||
                 request.method !== "GET"
               )
                 throw new Error("Unexpected Gateway outbound request");
@@ -70,7 +70,7 @@ export default defineConfig({
                 statusCode: 100,
                 message: "success",
                 body: {
-                  deviceId: "METER-ID",
+                  deviceId: "meter-fixture",
                   deviceType: "Meter",
                   temperature: 22.3,
                   humidity: 45,
@@ -88,7 +88,7 @@ export default defineConfig({
             bindings: {
               SWITCHBOT_TOKEN: "",
               SWITCHBOT_SECRET: "",
-              METER_DEVICE_ID: "METER-ID",
+              SWITCHBOT_METER_ID: "meter-fixture",
             },
             outboundService: async () => {
               throw new Error("Unconfigured Gateway must not fetch");

@@ -12,8 +12,8 @@ export default defineConfig({
         bindings: {
           SWITCHBOT_TOKEN: "fake-token",
           SWITCHBOT_SECRET: "fake-secret",
-          METER_DEVICE_ID: "meter-fixed",
-          AC_DEVICE_ID: "ac-fixed",
+          SWITCHBOT_METER_ID: "meter-fixed",
+          SWITCHBOT_AC_ID: "ac-fixed",
           ACTUATION_MODE: "fake",
           AC_MIN_C: "16",
           AC_MAX_C: "32",

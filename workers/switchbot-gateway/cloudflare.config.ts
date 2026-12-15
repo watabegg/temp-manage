@@ -14,8 +14,8 @@ export default defineConfig(({ mode }) => {
       env: {
         SWITCHBOT_TOKEN: bindings.secret(),
         SWITCHBOT_SECRET: bindings.secret(),
-        METER_DEVICE_ID: bindings.text<string>("METER-ID"),
-        AC_DEVICE_ID: bindings.text<string>("AC-ID"),
+        SWITCHBOT_METER_ID: bindings.secret(),
+        SWITCHBOT_AC_ID: bindings.secret(),
         ACTUATION_MODE: bindings.text<string>(stage ? "fake" : "live"),
         AC_MIN_C: bindings.text<string>("16"),
         AC_MAX_C: bindings.text<string>("32"),
