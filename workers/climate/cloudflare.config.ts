@@ -33,7 +33,7 @@ export default defineConfig(({ mode }) => {
         RELEASE_ID: bindings.text<string>("development"),
         WEATHER_LATITUDE: bindings.text<string>(""),
         WEATHER_LONGITUDE: bindings.text<string>(""),
-        SENSOR_LATENCY_VERIFIED: bindings.text<string>("false"),
+        SENSOR_LATENCY_VERIFIED: bindings.text<string>("true"),
         AC_MIN_C: bindings.text<string>("16"),
         AC_MAX_C: bindings.text<string>("32"),
         AC_STEP_C: bindings.text<string>("1"),

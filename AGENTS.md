@@ -34,6 +34,7 @@ Changing a contract means: edit `contracts/schemas`, run `pnpm generate`, update
 
 - **AC range is 16–32 ℃ in 1 ℃ steps.** The SwitchBot IR AC rejects half degrees. The limits live in four places that must agree: both `cloudflare.config.ts` files (`AC_MIN_C`, `AC_MAX_C`, `AC_STEP_C`), `contracts/schemas/desired-ac-state.json`, and `android/.../ui/Remote.kt` + `ContractDtos.kt`.
 - **`AC_CAPABILITY_VERIFIED` must be `"true"` in both Workers.** If either is `"false"`, every manual and automatic command is rejected (the Gateway has its own copy as a second guard).
+- **`SENSOR_LATENCY_VERIFIED` must be `"true"` in Climate.** If `"false"`, every automatic decision is a hold with 「センサー利用不可」 while manual commands still work, so the failure is easy to miss.
 - **OpenAI is skipped when its price is unknown.** `OPENAI_INPUT_MICRO_USD_PER_MILLION` / `OPENAI_OUTPUT_MICRO_USD_PER_MILLION` set to `0` means decisions silently fall back to Workers AI. Check `diagnostics.dailyAttempts.openai` in `/v1/status` after changes.
 - **Outside the comfort band, rules act; the AI does not decide.** The AI is only consulted for optional moves (predictive pre-heating/cooling, energy-saving OFF). Do not let an AI `hold` override an out-of-band need.
 - **Never show model free text to the user.** Decision reasons are rendered from `reasonCode` templates (`workers/climate/src/domain/decision-reason.ts`).
