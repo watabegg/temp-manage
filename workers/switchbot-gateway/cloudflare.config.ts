@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => {
         AC_MIN_C: bindings.text<string>("16"),
         AC_MAX_C: bindings.text<string>("30"),
         AC_STEP_C: bindings.text<string>("1"),
-        AC_CAPABILITY_VERIFIED: bindings.text<string>("false"),
+        AC_CAPABILITY_VERIFIED: bindings.text<string>("true"),
       },
     },
   };
