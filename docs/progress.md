@@ -97,3 +97,8 @@
 - astra medium で Backend/Android 修正 → 独立再レビュー（R-01 high, R-02 medium）→ 修正 → 検証で解消。さらに実機で見つけた旧名・通知ノイズ・見出し重複を修正。
 - staging/production に配備（v2 migration 適用、monitor・unarmed）。署名 APK を Pixel に上書き導入、実機 QA 第2回（docs/qa/device-qa-2026-12-15-r2.md）。qa/status.json 作成。
 - 残り: BLOCKERS.md の B5（自宅ピンの本人確認・気象位置）、B6（IR・実地・一晩）、B8（本番 AI 判断未実行）、B9（24時間計測）。
+
+## 本番運用の不具合（2026-12-15 14:10–14:30）
+- 症状: アプリから操作不可、10時に AC を切ってから 17.4℃ まで放置、履歴の日本語が破綻。
+- 原因: (1) AC_CAPABILITY_VERIFIED=false（Climate と Gateway の両方）で候補が hold のみ・手動指示も全拒否、(2) OpenAI 単価が 0 で OpenAI が一度も呼ばれず Workers AI（llama）が判断・日本語を生成、(3) 帯外でも AI が hold を選べる設計。
+- 対応: config 修正（d03e996, a93d6af）を配備。14:25 にアプリからの暖房22℃が api_accepted、ユーザーが動作を確認。制御ロジック修正 a136853 はレビュー中（.orch/review4.md）、未配備。

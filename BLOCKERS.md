@@ -12,4 +12,5 @@
 | B6 | NOT_RUN | 実機 IR 操作（D13/D14）、実地 Geofence（D03）、一晩 QA（D05/D18） | 実地移動と実時計の観測 | docs/qa/ |
 | B8 | NOT_RUN | 本番での AI 判断（OpenAI → Workers AI）はまだ一度も実行されていない（lastDecisionProvider=null、ルールの「見送り」のみ）。OpenAI 単体の疎通は確認済み | 判断が必要な室温変化を待つ | /v1/status の diagnostics |
 | B9 | NOT_RUN | 再レビュー/検証の production 受入条件のうち、24時間の運用計測（CPU/SQL/コスト）と実地の D01–D18 一式が未了。本番は monitor・unarmed で IR は送らない | 24時間経過後に cf o11y で計測、実地移動 | docs/runbook.md |
+| B10 | DONE | 2026-12-15 14:25 実機アプリから手動指示（暖房22℃ ON）→ Gateway → SwitchBot が api_accepted、ユーザーがエアコンの動作を確認。原因は Climate/Gateway 両方の AC_CAPABILITY_VERIFIED=false と OpenAI 単価0 | — | — |
 | B7 | DONE | UI の正本は Carbon 案（ユーザー決定） | 本人の選択 | docs/ui-carbon/mock.html |
