@@ -322,6 +322,7 @@ describe("send quotas and optional gates", () => {
   });
   it("limits optional OFF to once per six hours, while excess can still stop", () => {
     const i = base({
+      coastSafeForOff: true,
       sensor: reading(22),
       lastCommand: command(22, 180),
       projector: ready(),
@@ -379,6 +380,7 @@ describe("send quotas and optional gates", () => {
   });
   it.each([119.99, 120])("OFF requires 120 minutes ON (%s)", (age) => {
     const i = base({
+      coastSafeForOff: true,
       sensor: reading(22),
       lastCommand: command(22, age),
       projector: ready((d) =>
@@ -389,6 +391,7 @@ describe("send quotas and optional gates", () => {
   });
   it("does not reset minimum ON duration after a setting-only send", () => {
     const i = base({
+      coastSafeForOff: true,
       sensor: reading(22),
       lastCommand: command(22, 20),
       powerChangedAt: BASE - 120 * MINUTE,
@@ -490,7 +493,7 @@ describe("candidate projections and predictive fallbacks", () => {
     { minutesToBandExit: 55 },
     { minC: 19.9 },
     { maxC: 24.1 },
-  ])("rejects OFF if any checkpoint or band exit is unsafe: %s", (patch) => {
+  ])("active-model paths cannot enable OFF without coast: %s", (patch) => {
     const i = base({
       sensor: reading(22),
       lastCommand: command(),
@@ -581,16 +584,11 @@ describe("rule policy", () => {
     const candidates = CandidateBuilder(i).reverse();
     expect(rulePolicy(candidates, state(i)).candidateId).toBe("stronger");
   });
-  it("chooses the lowest-energy safe projection", () => {
+  it("chooses a coast OFF by rules without an active-model projection", () => {
     const i = base({
       sensor: reading(22),
       lastCommand: command(),
-      projector: ready((d) =>
-        projection({
-          relativeEnergy:
-            d?.power === "off" ? 0 : d?.setpointC === 21 ? 0.6 : 1,
-        }),
-      ),
+      coastSafeForOff: true,
     });
     expect(choose(i)).toMatchObject({
       candidateId: "off",
@@ -794,7 +792,7 @@ describe("cooling mirrors heating and capability boundaries", () => {
   });
 });
 
-it("rejects a marginal OFF path even when accurate heating dominates holdout", () => {
+it("active-model holdout cannot authorize OFF without coast", () => {
   const params = {
     leakPerMinute: 0,
     gainCPerMinute: -0.02,
@@ -948,7 +946,7 @@ it.each([29.99, 30])("excess weakening waits thirty minutes (%s)", (age) => {
     ),
   ).toBe(age >= 30);
 });
-it("never stops during sleep, including excess at the minimum setting", () => {
+it("does not stop during sleep without a safe coast estimate", () => {
   const i = base({
     sensor: reading(25),
     isSleep: true,
@@ -1003,22 +1001,32 @@ it("manual quiet time blocks optional operations but not observed need/excess", 
   i.lastCommand = command(16);
   expect(ids(i)).toContain("steady");
 });
-it("uses all 120 minutes and doubled holdout uncertainty before optional OFF", () => {
+it("coast OFF bypasses AI and ignores active-model readiness and holdout", () => {
   const i = base({
     sensor: reading(22),
     lastCommand: command(22, 180),
-    projector: ready(() => projection()),
+    coastSafeForOff: true,
   });
-  expect(ids(i)).toContain("off");
-  for (const patch of [
-    { min120C: 20.3 },
-    { max120C: 23.7 },
-    { minutesToBandExit: 115 },
-  ]) {
-    i.projector = ready(() => projection(patch));
-    expect(ids(i)).not.toContain("off");
-  }
+  expect(ids(i)).toEqual(["hold", "off"]);
+  expect(rulesOnly(CandidateBuilder(i))).toBe(true);
+  expect(choose(i).candidateId).toBe("off");
+  i.coastSafeForOff = false;
+  i.projector = ready(() => projection());
+  expect(ids(i)).not.toContain("off");
 });
+it("sleep excess OFF requires coast safety and an unused night", () => {
+  const i = base({
+    sensor: reading(25),
+    lastCommand: command(20, 180),
+    isSleep: true,
+  });
+  expect(ids(i)).not.toContain("off");
+  i.coastSafeForOff = true;
+  expect(ids(i)).toContain("off");
+  i.sleepOffUsed = true;
+  expect(ids(i)).not.toContain("off");
+});
+
 it("permits an AI candidate from steady estimates with null projection and no trend yet", () => {
   const i = base({ sensor: reading(23), lastCommand: command(24) });
   expect(CandidateBuilder(i).at(-1)).toMatchObject({

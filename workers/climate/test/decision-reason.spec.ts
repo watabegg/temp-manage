@@ -34,7 +34,12 @@ it("reports planned OFF for both energy and excess", () => {
     projection: null,
     basis: "energy",
   };
-  expect(candidateReasonTemplate(c)).toBe("停止します。");
+  expect(candidateReasonTemplate(c)).toBe(
+    "しばらく帯内に収まる見込みのため停止します。",
+  );
+  expect(candidateReasonTemplate(c, "shadow")).toBe(
+    "しばらく帯内に収まる見込みのため停止する判断です。",
+  );
   c.basis = "excess";
   expect(candidateReasonTemplate(c)).toBe("停止します。");
 });

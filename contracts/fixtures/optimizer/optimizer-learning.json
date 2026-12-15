@@ -22,7 +22,8 @@
         "metrics": null,
         "params": null
       },
-      "daily": []
+      "daily": [],
+      "coast": null
     }
   },
   "responseValid": true

@@ -508,7 +508,7 @@ it("events translate stored Workers AI reasons without changing original data", 
     const second = s.events({ cursor: first.nextCursor, limit: 2 }, "next");
     const text = JSON.stringify([...first.items, ...second.items]);
     expect(text).not.toContain(hold.reasonJa);
-    expect(text).toContain("省エネ");
+    expect(text).toContain("帯内に収まる見込み");
     expect(text).toContain("設定変更");
     expect(text).toContain("維持");
     expect(

@@ -1,5 +1,9 @@
 import { loadThermalModel, updateThermalModel } from "./thermal-store";
-import { createOutdoorAt, createProjector } from "../domain/thermal";
+import {
+  createOutdoorAt,
+  createProjector,
+  projectCoast,
+} from "../domain/thermal";
 import {
   buildOptimizerContext,
   type OptimizerContext,
@@ -167,6 +171,13 @@ export class HomeService {
   }
   optimizer(requestId: string): DTO.OptimizerResponse {
     const model = loadThermalModel(this.repo);
+    const sensor = this.repo.latestSensor();
+    const indoorC =
+      sensor &&
+      sensor.quality !== "invalid" &&
+      this.now() - Date.parse(sensor.fetchedAt) <= 5 * MINUTE
+        ? sensor.temperatureC
+        : NaN;
     return {
       requestId,
       mode: this.optimizerMode(),
@@ -185,6 +196,18 @@ export class HomeService {
             metrics: null,
             params: null,
           },
+      coast: model?.coast
+        ? {
+            ...model.coast,
+            minutesToBandExit: projectCoast(
+              model.coast,
+              indoorC,
+              this.freshWeather(),
+              this.repo.settings().values,
+              this.now(),
+            ).minutesToBandExit,
+          }
+        : null,
       daily: recentDaily(this.repo, 14, this.now()),
     };
   }
@@ -721,7 +744,8 @@ export class HomeService {
         effective?.result === "outcome_unknown",
       last = uncertain ? this.repo.stateCommand(true) : effective,
       now = this.now();
-    const sleep = sleepWindow(now, settings).active;
+    const sleepPeriod = sleepWindow(now, settings);
+    const sleep = sleepPeriod.active;
     const band =
       settings.comfortBands[settings.season][sleep ? "sleep" : "day"];
     // Allow delivery jitter and two missed readings around a nominal 15-minute window.
@@ -747,9 +771,17 @@ export class HomeService {
         : Infinity;
     const sensor = this.repo.latestSensor();
     const model = loadThermalModel(this.repo);
+    const weather = this.freshWeather();
+    const coast = projectCoast(
+      model?.coast,
+      sensor?.temperatureC ?? NaN,
+      weather,
+      settings,
+      now,
+    );
     const projector = createProjector(model, {
       indoorC: sensor?.temperatureC ?? NaN,
-      outdoorAt: createOutdoorAt(this.freshWeather(), now),
+      outdoorAt: createOutdoorAt(weather, now),
       band,
       capability: this.capability(),
     });
@@ -769,9 +801,18 @@ export class HomeService {
       .toArray()[0];
     const automaticOff = this.repo.storage.sql
       .exec<{ at: string }>(
-        "SELECT json_extract(data_json,'$.dispatchedAt') AS at FROM commands WHERE at>? AND json_extract(data_json,'$.dispatchedAt')>? AND status IN ('api_accepted','issuing','outcome_unknown','failed_definite') AND json_extract(data_json,'$.source')='automatic' AND json_extract(data_json,'$.desiredState.power')='off' ORDER BY generation DESC LIMIT 1",
-        iso(now - 362 * MINUTE),
-        iso(now - 360 * MINUTE),
+        "SELECT json_extract(data_json,'$.dispatchedAt') AS at FROM commands WHERE at>? AND json_extract(data_json,'$.dispatchedAt')>=? AND status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(data_json,'$.source')='automatic' AND json_extract(data_json,'$.desiredState.power')='off' ORDER BY generation DESC LIMIT 1",
+        iso(
+          (sleep
+            ? Math.min(sleepPeriod.start, now - 360 * MINUTE)
+            : now - 360 * MINUTE) -
+            2 * MINUTE,
+        ),
+        iso(
+          sleep
+            ? Math.min(sleepPeriod.start, now - 360 * MINUTE)
+            : now - 360 * MINUTE,
+        ),
       )
       .toArray()[0];
     // Include one preceding acceptance to distinguish a setting change from a power change.
@@ -792,7 +833,13 @@ export class HomeService {
       );
       for (const row of recent) {
         const command = JSON.parse(row.data_json) as DTO.CommandRecord;
-        if (command.desiredState.power !== last.desiredState.power) break;
+        // Switching between heating and cooling starts the unit anew, like a power change.
+        if (
+          command.desiredState.power !== last.desiredState.power ||
+          (last.desiredState.power === "on" &&
+            command.desiredState.mode !== last.desiredState.mode)
+        )
+          break;
         powerChange = command;
       }
     }
@@ -819,6 +866,13 @@ export class HomeService {
     return {
       projector,
       isSleep: sleep,
+      coastSafeForOff: coast.safeForOff,
+      // start/end identify sleepPeriod.nightId, including nights spanning midnight.
+      sleepOffUsed:
+        sleep &&
+        !!automaticOff &&
+        Date.parse(automaticOff.at) >= sleepPeriod.start,
+      sleepEnd: sleepPeriod.end,
       sleepOptionalCommandsLastHour: optional ? 1 : 0,
       sleepOptionalResumeAt: optional
         ? Date.parse(optional.at) + 60 * MINUTE
@@ -1243,7 +1297,8 @@ export class HomeService {
       if (
         !events.triggers.length &&
         !r.optimizerAiPending &&
-        !comfortRequired(trendCandidates)
+        !comfortRequired(trendCandidates) &&
+        !trendCandidates.some((c) => c.id === "off")
       )
         return null;
       for (const job of jobs) this.repo.setJob(job.id, "completed");
@@ -1258,7 +1313,10 @@ export class HomeService {
       // A new observed comfort need must not wait for a preceding hold decision.
       // CandidateBuilder still enforces all command intervals and limits.
       const blockedByRecent =
-        recent && !comfortRequired(trendCandidates) && !suppressionChanged;
+        recent &&
+        !comfortRequired(trendCandidates) &&
+        !trendCandidates.some((c) => c.id === "off") &&
+        !suppressionChanged;
       const skipState = canonical({
         control: r.control,
         allowed: permission(r.presence, now).allowed,

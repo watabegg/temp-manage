@@ -47,6 +47,7 @@ export function OptimizerThermalMetrics(data: unknown): data is import('./contra
 export function OptimizerModel(data: unknown): data is import('./contracts').OptimizerModel;
 export function OptimizerResponse(data: unknown): data is import('./contracts').OptimizerResponse;
 export function OptimizerHoldoutMetrics(data: unknown): data is import('./contracts').OptimizerHoldoutMetrics;
+export function OptimizerCoast(data: unknown): data is import('./contracts').OptimizerCoast;
 export function PredictionModel(data: unknown): data is import('./contracts').PredictionModel;
 export function PresenceObservation(data: unknown): data is import('./contracts').PresenceObservation;
 export function PresenceEvidence(data: unknown): data is import('./contracts').PresenceEvidence;

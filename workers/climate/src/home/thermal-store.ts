@@ -1,5 +1,6 @@
 import {
   prepareSamples,
+  estimateCoast,
   learnSteadyOffsets,
   sanitizeStoredModel,
   THERMAL_VERSION,
@@ -80,14 +81,16 @@ export function loadThermalModel(repo: Repository): ThermalModel | null {
   }
 }
 
-/** Call from Cron; repeated calls within an hour only read the saved model. */
+/** The caller fences training with runtime.lastThermalTrainingHour. */
 export function updateThermalModel(
   repo: Repository,
   now: number,
 ): ThermalModel {
   const existing = loadThermalModel(repo);
-  if (existing && now - Date.parse(existing.trainedAt) < HOUR) return existing;
-  const model = trainThermalModel(loadThermalSamples(repo, now), now);
+  const samples = loadThermalSamples(repo, now);
+  const model = trainThermalModel(samples, now);
+  const coast = estimateCoast(samples) ?? existing?.coast;
+  if (coast) model.coast = coast;
   const measurements = repo.storage.sql
     .exec<JsonRow>(
       "SELECT data_json FROM measurements WHERE at>=? AND at<=? ORDER BY at",

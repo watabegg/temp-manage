@@ -18,6 +18,7 @@ it("routes the optimizer GET to the service with a request id and rejects unexpe
       metrics: null,
       params: null,
     },
+    coast: null,
     daily: [],
   }));
   const app = createHomeApp({ optimizer } as unknown as HomeService);

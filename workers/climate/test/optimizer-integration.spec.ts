@@ -382,10 +382,18 @@ describe("optimizer service integration with an injected clock", () => {
       },
       { ACTUATION_MODE: "live" },
     ));
-  it("does not reset the minimum ON duration after a setpoint-only command", () =>
+  it.each([
+    ["heat", true],
+    ["cool", false],
+  ] as const)(
+    "counts the minimum ON duration from the last power or mode change (previous %s)",
+    (previousMode, off) =>
     harness(
       async (s, p, c, repo) => {
         seed(s, p, c, repo);
+        const model = thermalStore.loadThermalModel(repo)!;
+        model.coast = { leakPerMinute: 0.0042, usedMinutes: 120 };
+        repo.put("optimizer_state", model.version, model.trainedAt, model);
         const weather = repo.latestWeather()!;
         weather.temperatureC = 22;
         weather.forecast = weather.forecast.map((point) => ({
@@ -404,18 +412,28 @@ describe("optimizer service integration with an injected clock", () => {
         repo.mutate((r) => {
           r.lastCommand = latest;
         });
+        const previous = repo.storage.sql
+          .exec<{ data_json: string }>(
+            "SELECT data_json FROM commands WHERE id<>? ORDER BY at DESC LIMIT 1",
+            latest.commandId,
+          )
+          .one();
+        const earlier = JSON.parse(previous.data_json) as CommandRecord;
+        earlier.desiredState.mode = previousMode;
+        repo.updateCommand(earlier);
         const run = vi.fn(async () => answer("off"));
         Object.assign(s.env, { AI: { run } });
         await s.tick(c.now);
-        expect(run).toHaveBeenCalledTimes(1);
-        expect(p.ac.send).toHaveBeenCalledWith(
-          expect.any(String),
-          expect.objectContaining({ power: "off" }),
-          expect.any(AbortSignal),
-        );
+        if (off) expect(run).not.toHaveBeenCalled();
+        expect(
+          vi
+            .mocked(p.ac.send)
+            .mock.calls.some(([, desired]) => desired.power === "off"),
+        ).toBe(off);
       },
       { ACTUATION_MODE: "live" },
-    ));
+    ),
+  );
 });
 
 it("strengthens only after a 15-minute nonwarming window and stops at band max +1", () =>
@@ -734,6 +752,93 @@ it("can return a stronger recovery setting to steady on excess before 60 minutes
         16 * MINUTE,
       );
       expect(p.ac.send).toHaveBeenCalledTimes(2);
+    },
+    { ACTUATION_MODE: "live", OPTIMIZER_MODE: "rules" },
+  ));
+
+it.each([
+  "api_accepted",
+  "issuing",
+  "outcome_unknown",
+  "failed_definite",
+] as const)(
+  "counts %s sleep OFF through the end of the same night, even after six hours",
+  (result) =>
+    harness(
+      async (s, p, c, repo) => {
+        seed(
+          s,
+          p,
+          c,
+          repo,
+          "learning",
+          Date.parse("2026-12-15T22:00:00Z"),
+          180,
+          21,
+          21.8,
+        ); // 07:00 JST
+        const values = repo.settings().values;
+        values.comfortBands.heat.sleep = { minC: 18, maxC: 22 };
+        repo.updateSettings(values, 2);
+        markCurrentBand(repo, c.now);
+        const model = thermalStore.loadThermalModel(repo)!;
+        model.coast = { leakPerMinute: 0.0042, usedMinutes: 120 };
+        repo.put("optimizer_state", model.version, model.trainedAt, model);
+        p.sensor.read = vi.fn(async () => reading(21.8, c.now));
+        const previousOff = addCommand(
+          repo,
+          c.now - 420 * MINUTE,
+          "night-off",
+          "off",
+        );
+        previousOff.source = "automatic";
+        previousOff.result = result;
+        repo.updateCommand(previousOff);
+        await s.tick(c.now);
+        const offs = vi
+          .mocked(p.ac.send)
+          .mock.calls.filter(([, desired]) => desired.power === "off");
+        expect(offs).toHaveLength(result === "failed_definite" ? 1 : 0);
+      },
+      { ACTUATION_MODE: "live", OPTIMIZER_MODE: "rules" },
+    ),
+);
+
+it("a previous night's OFF does not spend the next night's allowance", () =>
+  harness(
+    async (s, p, c, repo) => {
+      seed(
+        s,
+        p,
+        c,
+        repo,
+        "learning",
+        Date.parse("2026-12-15T16:00:00Z"),
+        180,
+        19,
+        21.8,
+      );
+      const values = repo.settings().values;
+      values.comfortBands.heat.sleep = { minC: 18, maxC: 22 };
+      repo.updateSettings(values, 2);
+      const model = thermalStore.loadThermalModel(repo)!;
+      model.coast = { leakPerMinute: 0.0042, usedMinutes: 120 };
+      repo.put("optimizer_state", model.version, model.trainedAt, model);
+      p.sensor.read = vi.fn(async () => reading(21.8, c.now));
+      const off = addCommand(
+        repo,
+        c.now - 1440 * MINUTE,
+        "previous-night-off",
+        "off",
+      );
+      off.source = "automatic";
+      repo.updateCommand(off);
+      await s.tick(c.now);
+      expect(
+        vi
+          .mocked(p.ac.send)
+          .mock.calls.some(([, desired]) => desired.power === "off"),
+      ).toBe(true);
     },
     { ACTUATION_MODE: "live", OPTIMIZER_MODE: "rules" },
   ));

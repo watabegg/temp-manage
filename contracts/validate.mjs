@@ -28,7 +28,7 @@ function audit(schema, location) {
   if (schema.type === 'array') assert.ok(Number.isInteger(schema.maxItems), `${location}: maxItems`);
   if (schema.type === 'string' && !schema.enum) assert.ok(Number.isInteger(schema.maxLength), `${location}: maxLength`);
   if (['number', 'integer'].includes(schema.type)) {
-    assert.ok(Number.isFinite(schema.minimum) && Number.isFinite(schema.maximum), `${location}: numeric range`);
+    assert.ok(Number.isFinite(schema.minimum ?? schema.exclusiveMinimum) && Number.isFinite(schema.maximum ?? schema.exclusiveMaximum), `${location}: numeric range`);
   }
   for (const key of ['properties', '$defs']) {
     for (const [name, child] of Object.entries(schema[key] ?? {})) audit(child, `${location}/${key}/${name}`);

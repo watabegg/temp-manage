@@ -6,7 +6,7 @@ export function suppressionReasonTemplate(s: Suppression): string {
   if (s.reason === "no_response")
     return "エアコンの反応を確認できないため、これ以上は強めません。";
   const reasons: Record<Suppression["reason"], string> = {
-    sleep_off: "就寝中は停止せず設定温度で調整します",
+    sleep_off: "就寝中の停止条件がそろわないため待機中",
     permission: "在宅確認待ち",
     paused: "一時停止中",
     monitor: "観測のみ",
@@ -46,7 +46,11 @@ export function candidateReasonTemplate(
     return suppressionReasonTemplate(candidate.suppression);
   const desired = candidate.desired;
   const planned = gate && gate !== "validated";
-  if (planned && candidate.id === "off") return "停止する判断をしました。";
+  if (candidate.id === "off" && candidate.basis === "energy")
+    return planned
+      ? "しばらく帯内に収まる見込みのため停止する判断です。"
+      : "しばらく帯内に収まる見込みのため停止します。";
+  if (planned && candidate.id === "off") return "停止する判断です。";
   if (planned && candidate.id === "on" && desired)
     return `${desired.mode === "heat" ? "暖房" : "冷房"}を${desired.setpointC}℃で入れる判断をしました。`;
   if (desired && candidate.id === "on")
@@ -92,7 +96,7 @@ export function decisionReasonTemplate(
     return "快適な温度を保つため、エアコンの設定変更を判断しました。";
   if (action === "off")
     return code === "energy_opportunity"
-      ? "快適帯を保てる予測のため、省エネの停止を判断しました。"
+      ? "しばらく帯内に収まる見込みのため停止します。"
       : "過剰な冷暖房を抑えるため、停止を判断しました。";
   return code === "insufficient_data"
     ? "判断に必要な条件がそろわないため、現在の指示を維持します。"

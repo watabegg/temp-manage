@@ -128,7 +128,7 @@ it("uses persisted command results, ignores failures and excludes uncertain deli
   });
 });
 
-it("stores a learning model in optimizer_state and trains at most once per hour", async () => {
+it("stores a learning model without a second elapsed-hour fence", async () => {
   await withRepo((repo) => {
     expect(loadThermalModel(repo)).toBeNull();
     const initial = updateThermalModel(repo, NOW);
@@ -139,7 +139,9 @@ it("stores a learning model in optimizer_state and trains at most once per hour"
         .exec<{ id: string; at: string }>("SELECT id,at FROM optimizer_state")
         .toArray(),
     ).toEqual([{ id: "thermal_v1", at: iso(NOW) }]);
-    expect(updateThermalModel(repo, NOW + 59 * MINUTE)).toEqual(initial);
+    expect(updateThermalModel(repo, NOW + 59 * MINUTE).trainedAt).toBe(
+      iso(NOW + 59 * MINUTE),
+    );
     expect(updateThermalModel(repo, NOW + 60 * MINUTE).trainedAt).toBe(
       iso(NOW + 60 * MINUTE),
     );
@@ -186,7 +188,9 @@ it("learns steady offset hourly without weather, preserves it on insufficient ob
     expect(learned.status).toBe("learning");
     expect(learned.steadyOffsetsC?.heat).toBeCloseTo(1.4);
     expect(learned.steadyOffsetsC?.cool).toBe(-1);
-    expect(updateThermalModel(repo, NOW + 59 * MINUTE)).toEqual(learned);
+    expect(updateThermalModel(repo, NOW + 59 * MINUTE).steadyOffsetsC).toEqual(
+      learned.steadyOffsetsC,
+    );
     // After the observation window expires, the previous median is retained.
     const retained = updateThermalModel(repo, NOW + 25 * 60 * MINUTE);
     expect(retained.steadyOffsetsC).toEqual(learned.steadyOffsetsC);

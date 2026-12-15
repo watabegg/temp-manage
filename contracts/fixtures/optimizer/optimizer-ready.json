@@ -79,7 +79,12 @@
           "aiDecisions": 2,
           "aiDisagreedWithRule": 1
         }
-      ]
+      ],
+      "coast": {
+        "leakPerMinute": 0.0042,
+        "usedMinutes": 130,
+        "minutesToBandExit": null
+      }
     }
   },
   "responseValid": true

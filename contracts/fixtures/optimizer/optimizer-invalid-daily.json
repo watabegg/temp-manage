@@ -79,7 +79,8 @@
           "aiDecisions": 2,
           "aiDisagreedWithRule": 1
         }
-      ]
+      ],
+      "coast": null
     }
   },
   "responseValid": false

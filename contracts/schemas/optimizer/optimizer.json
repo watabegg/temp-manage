@@ -324,9 +324,19 @@
           "items": {
             "$ref": "optimizer.json#/$defs/DailyControlMetrics"
           }
+        },
+        "coast": {
+          "anyOf": [
+            {
+              "$ref": "optimizer.json#/$defs/Coast"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
-      "required": ["requestId", "mode", "model", "daily"]
+      "required": ["requestId", "mode", "model", "daily", "coast"]
     },
     "HoldoutMetrics": {
       "type": "object",
@@ -393,6 +403,36 @@
         "p90At60C",
         "baselineMae60C"
       ]
+    },
+    "Coast": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "leakPerMinute": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 0.02
+        },
+        "usedMinutes": {
+          "type": "number",
+          "minimum": 60,
+          "maximum": 20160
+        },
+        "minutesToBandExit": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 180
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "現在室温から180分以内に、その時点の快適帯を外れる予測時点。予報・推定が無効、または外れない場合はnull。"
+        }
+      },
+      "required": ["leakPerMinute", "usedMinutes", "minutesToBandExit"]
     }
   }
 }

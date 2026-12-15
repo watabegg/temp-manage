@@ -36,6 +36,11 @@ export type ThermalParams = {
 
 export type ThermalMetrics = OptimizerThermalMetrics;
 
+export type CoastEstimate = {
+  leakPerMinute: number;
+  usedMinutes: number;
+};
+
 export type ThermalModel = {
   version: string;
   trainedAt: string;
@@ -46,6 +51,8 @@ export type ThermalModel = {
   status: "learning" | "ready";
   readyModes: HvacMode[];
   steadyOffsetsC?: { heat: number; cool: number };
+  /** Passive cooling/warming, independent of the active model readiness. */
+  coast?: CoastEstimate;
   params: ThermalParams;
   metrics: ThermalMetrics;
 };
@@ -59,7 +66,7 @@ export type Projection = {
   /** Extrema across the complete next 60-minute path (including the current temperature). */
   minC: number;
   maxC: number;
-  /** Full 120-minute path, required for optional OFF. */
+  /** Extrema of the 120-minute active-model projection. */
   min120C?: number;
   max120C?: number;
   t30C: number;

@@ -46,6 +46,9 @@ export type CandidateInput = {
   powerChangedAt?: number | null;
   powerChangeAutomatic?: boolean;
   lastAutomaticOffAt?: number | null;
+  coastSafeForOff?: boolean;
+  sleepOffUsed?: boolean;
+  sleepEnd?: number;
   lastManualAt?: number | null;
   lastOptionalAt?: number | null;
   bandChanged?: boolean;
@@ -277,8 +280,15 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     const powerAge = i.powerChangedAt == null ? age : i.now - i.powerChangedAt;
     const automaticPower =
       i.powerChangeAutomatic ?? last?.source === "automatic";
-    if (desired.power === "off" && i.isSleep)
-      return { reason: "sleep_off", resumeAt: null };
+    if (
+      desired.power === "off" &&
+      i.isSleep &&
+      (!i.coastSafeForOff || i.sleepOffUsed)
+    )
+      return {
+        reason: "sleep_off",
+        resumeAt: i.sleepOffUsed ? (i.sleepEnd ?? null) : null,
+      };
     if (
       desired.power === "off" &&
       on &&
@@ -348,6 +358,24 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
 
   const manualUntil =
     i.lastManualAt == null ? -Infinity : i.lastManualAt + 120 * MINUTE;
+  // Coast OFF is a rule, including the excess side. Keep optional-send and manual fences.
+  if (
+    on &&
+    !i.uncertain &&
+    i.coastSafeForOff &&
+    (!(need || excess) || i.dwellMinutes >= 5) &&
+    i.now >= manualUntil &&
+    i.commandsLastHour < 3 &&
+    (i.lastOptionalAt == null || i.now - i.lastOptionalAt >= 60 * MINUTE) &&
+    (!i.isSleep || i.sleepOptionalCommandsLastHour < 1) &&
+    (i.isSleep
+      ? !i.sleepOffUsed
+      : i.lastAutomaticOffAt == null ||
+        i.now - i.lastAutomaticOffAt >= 360 * MINUTE)
+  ) {
+    add("off", offSetting(), "energy");
+    if (candidates.length > 1) return candidates;
+  }
   if (
     i.isSleep &&
     currentSetpoint !== null &&
@@ -462,25 +490,6 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
       (keepProjection ? needExit(keepProjection, state, 45) : predictive(state))
     )
       add("stronger", setting(stronger!), "predictive");
-    if (
-      !i.isSleep &&
-      powerAge >= 120 * MINUTE &&
-      (i.lastAutomaticOffAt == null ||
-        i.now - i.lastAutomaticOffAt >= 360 * MINUTE)
-    ) {
-      const desired = offSetting();
-      const projection = project(desired);
-      if (
-        projection &&
-        projection.min120C !== undefined &&
-        projection.max120C !== undefined &&
-        (projection.minutesToBandExit === null ||
-          projection.minutesToBandExit > 120) &&
-        projection.min120C - 2 * projection.uncertaintyC >= band.minC &&
-        projection.max120C + 2 * projection.uncertaintyC <= band.maxC
-      )
-        add("off", desired, "energy", projection);
-    }
   } else if (
     powerAge >= 20 * MINUTE &&
     (keepProjection ? needExit(keepProjection, state, 30) : predictive(state))
@@ -495,7 +504,9 @@ export const comfortRequired = (candidates: Candidate[]): boolean =>
     (c) => c.basis === "need" || c.basis === "excess" || c.basis === "band",
   );
 export const rulesOnly = (candidates: Candidate[]): boolean =>
-  comfortRequired(candidates) || candidates.every((c) => c.id === "hold");
+  comfortRequired(candidates) ||
+  candidates.some((c) => c.id === "off") ||
+  candidates.every((c) => c.id === "hold");
 
 export function rulePolicy(
   candidates: Candidate[],
@@ -505,7 +516,11 @@ export function rulePolicy(
   if (!hold) throw new Error("Candidate list must include hold");
   let selected =
     candidates.find(
-      (c) => c.basis === "need" || c.basis === "excess" || c.basis === "band",
+      (c) =>
+        c.basis === "need" ||
+        c.basis === "excess" ||
+        c.basis === "band" ||
+        c.id === "off",
     ) ?? hold;
   if (selected === hold && !hold.suppression) {
     if (hold.projection) {

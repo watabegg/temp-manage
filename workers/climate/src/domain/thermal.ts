@@ -2,9 +2,11 @@ import type {
   CommandRecord,
   DesiredAcState,
   SensorReading,
+  SettingsValues,
   Weather,
 } from "../generated/contracts";
 import type {
+  CoastEstimate,
   HvacMode,
   OutdoorAt,
   Projector,
@@ -13,6 +15,8 @@ import type {
   ThermalParams,
   ThermalSample,
 } from "./optimizer-types";
+
+import { sleepWindow } from "./time";
 
 const MINUTE = 60_000;
 const STEP = 5;
@@ -208,6 +212,210 @@ function continuous(a: ThermalSample, b: ThermalSample): boolean {
   );
 }
 
+type Interval = { start: number; end: number };
+
+/** Detect sustained movement away from an unchanged ON setting, symmetrically by mode. */
+export function unobservedOffIntervals(
+  samples: readonly ThermalSample[],
+): Interval[] {
+  const intervals: Interval[] = [];
+  let start = 0;
+  let window = 0;
+  let detected = false;
+  const finish = (end: number) => {
+    if (detected)
+      intervals.push({
+        start: samples[start]!.at - GRID,
+        end: samples[end]!.at,
+      });
+  };
+  for (let j = 1; j < samples.length; j++) {
+    const a = samples[j - 1]!,
+      b = samples[j]!;
+    const sign = a.mode === "heat" ? 1 : -1;
+    const dt = (b.at - a.at) / MINUTE;
+    const falling =
+      a.power === "on" &&
+      b.power === "on" &&
+      a.mode === b.mode &&
+      a.setpointC === b.setpointC &&
+      dt > 0 &&
+      dt <= STEP &&
+      Math.abs(b.minutesSinceCommand - a.minutesSinceCommand - dt) < 0.01 &&
+      sign * (a.indoorC - a.setpointC!) <= 0 &&
+      sign * (b.indoorC - a.indoorC) <= 0;
+    if (!falling) {
+      finish(j - 1);
+      start = window = j;
+      detected = false;
+      continue;
+    }
+    // A leading flat stretch is not part of the abrupt change.
+    if (!detected && samples[start]!.indoorC === a.indoorC) start = j - 1;
+    window = Math.max(window, start);
+    while (window + 1 < j && b.at - samples[window + 1]!.at >= 45 * MINUTE)
+      window++;
+    const left = samples[window]!;
+    const right = samples[window + 1]!;
+    if (b.at - left.at >= 45 * MINUTE) {
+      const atStart =
+        left.indoorC +
+        ((right.indoorC - left.indoorC) * (b.at - 45 * MINUTE - left.at)) /
+          (right.at - left.at);
+      if (sign * (atStart - b.indoorC) >= 1.5) detected = true;
+    }
+  }
+  if (samples.length) finish(samples.length - 1);
+  return intervals;
+}
+
+export function validCoast(
+  value: CoastEstimate | undefined,
+): value is CoastEstimate {
+  return (
+    !!value &&
+    Number.isFinite(value.leakPerMinute) &&
+    value.leakPerMinute > 0 &&
+    value.leakPerMinute <= 0.02 &&
+    Number.isFinite(value.usedMinutes) &&
+    value.usedMinutes >= 60
+  );
+}
+
+/** Regress log distance over whole intervals; duration-weighted median rejects noisy intervals. */
+export function estimateCoast(
+  samples: readonly ThermalSample[],
+): CoastEstimate | null {
+  const usable = cleanSamples(samples);
+  const hidden = unobservedOffIntervals(usable);
+  const estimates: Array<{ leak: number; minutes: number }> = [];
+  let run: ThermalSample[] = [];
+  const finish = () => {
+    if (run.length >= 4) {
+      const first = run[0]!;
+      const minutes = (run.at(-1)!.at - first.at) / MINUTE;
+      const meanX = minutes / 2;
+      const ys = run.map((s) => Math.log(Math.abs(s.indoorC - s.outdoorC)));
+      const meanY = ys.reduce((a, b) => a + b, 0) / ys.length;
+      let xy = 0,
+        xx = 0;
+      for (let i = 0; i < run.length; i++) {
+        const x = (run[i]!.at - first.at) / MINUTE - meanX;
+        xy += x * (ys[i]! - meanY);
+        xx += x * x;
+      }
+      const leak = -xy / xx;
+      if (leak > 0 && leak <= 0.02) estimates.push({ leak, minutes });
+    }
+    run = [];
+  };
+  for (const sample of usable) {
+    const passive =
+      sample.power === "off"
+        ? sample.minutesSinceCommand >= 10
+        : hidden.some(
+            (r) => sample.at >= r.start + 2 * GRID && sample.at <= r.end,
+          );
+    if (!passive || Math.abs(sample.indoorC - sample.outdoorC) < 3) {
+      finish();
+      continue;
+    }
+    const previous = run.at(-1);
+    if (
+      previous &&
+      (!continuous(previous, sample) ||
+        (previous.indoorC - previous.outdoorC) *
+          (sample.indoorC - sample.outdoorC) <=
+          0)
+    )
+      finish();
+    run.push(sample);
+  }
+  finish();
+  const usedMinutes = estimates.reduce((sum, e) => sum + e.minutes, 0);
+  if (usedMinutes < 60) return null;
+  estimates.sort((a, b) => a.leak - b.leak);
+  let weight = 0;
+  const median = estimates.find(
+    (e) => (weight += e.minutes) >= usedMinutes / 2,
+  )!;
+  return { leakPerMinute: median.leak, usedMinutes };
+}
+
+/** Slowest loss trusted for OFF. This home measured 0.0042; weak heating can look slower. */
+const MIN_OFF_LEAK = 0.003;
+
+/** No solar/occupant gains. Check the applicable band at every step and at exact band boundaries. */
+export function projectCoast(
+  coast: CoastEstimate | undefined,
+  indoorC: number,
+  weather: Weather | null,
+  settings: SettingsValues,
+  now: number,
+): { safeForOff: boolean; minutesToBandExit: number | null } {
+  const unavailable = { safeForOff: false, minutesToBandExit: null };
+  if (!validCoast(coast) || !Number.isFinite(indoorC)) return unavailable;
+  const outdoorAt = createOutdoorAt(weather, now);
+  if (
+    !outdoorAt ||
+    !weather?.forecast.some(
+      (p) =>
+        Date.parse(p.at) >= now + 180 * MINUTE &&
+        Number.isFinite(p.temperatureC),
+    )
+  )
+    return unavailable;
+  const times = new Set(Array.from({ length: 37 }, (_, i) => i * STEP));
+  // sleepWindow also gives the previous start when daytime precedes tonight's sleep.
+  for (const at of [now, now + 180 * MINUTE]) {
+    const sleep = sleepWindow(at, settings);
+    for (const boundary of [sleep.start, sleep.end])
+      if (boundary > now && boundary < now + 180 * MINUTE)
+        times.add((boundary - now) / MINUTE);
+  }
+  const heat = settings.season === "heat";
+  const offLeak = Math.max(coast.leakPerMinute, MIN_OFF_LEAK);
+  // temperatureC is the displayed estimate; worstC decides OFF and never trusts
+  // a forecast that is kinder than the outdoor temperature observed now.
+  let temperatureC = indoorC,
+    worstC = indoorC,
+    previous = 0,
+    safeForOff = true;
+  let minutesToBandExit: number | null = null;
+  for (const minute of [...times].sort((a, b) => a - b)) {
+    const outdoor = outdoorAt((previous + minute) / 2);
+    if (!Number.isFinite(outdoor) || !Number.isFinite(outdoorAt(minute)))
+      return unavailable;
+    temperatureC =
+      outdoor +
+      (temperatureC - outdoor) *
+        Math.exp(-coast.leakPerMinute * (minute - previous));
+    const worstOutdoor = heat
+      ? Math.min(outdoor, weather.temperatureC)
+      : Math.max(outdoor, weather.temperatureC);
+    worstC =
+      worstOutdoor +
+      (worstC - worstOutdoor) * Math.exp(-offLeak * (minute - previous));
+    for (const at of minute
+      ? [now + minute * MINUTE - 1, now + minute * MINUTE]
+      : [now]) {
+      const band =
+        settings.comfortBands[settings.season][
+          sleepWindow(at, settings).active ? "sleep" : "day"
+        ];
+      const remaining = heat ? worstC - band.minC : band.maxC - worstC;
+      if (remaining < 0.5) safeForOff = false;
+      if (
+        (temperatureC < band.minC || temperatureC > band.maxC) &&
+        minutesToBandExit === null
+      )
+        minutesToBandExit = minute;
+    }
+    previous = minute;
+  }
+  return { safeForOff, minutesToBandExit };
+}
+
 type Pair = { sample: ThermalSample; rate: number };
 function pairs(samples: readonly ThermalSample[]): Pair[] {
   const result: Pair[] = [];
@@ -397,6 +605,7 @@ function sanitizeMetrics(m: HoldoutMetrics) {
 // Recheck persisted models trained before coefficient and error limits were enforced.
 export function sanitizeStoredModel(model: ThermalModel): ThermalModel | null {
   if (!validPassive(model.params)) return null;
+  if (!validCoast(model.coast)) delete model.coast;
   sanitizeMetrics(model.metrics);
   const states = model.metrics.byState;
   for (const m of Object.values(states)) sanitizeMetrics(m);
@@ -524,7 +733,12 @@ export function trainThermalModel(
   samples: readonly ThermalSample[],
   now: number,
 ): ThermalModel {
-  const usable = cleanSamples(samples);
+  const hidden = unobservedOffIntervals(cleanSamples(samples));
+  const usable = cleanSamples(samples).filter(
+    (s) =>
+      s.power === "off" ||
+      !hidden.some((r) => s.at >= r.start && s.at <= r.end),
+  );
   const split = Math.floor(usable.length * 0.75);
   const params = fit(usable.slice(0, split));
   const validation = validate(params, usable.slice(split));
@@ -672,6 +886,7 @@ export function learnSteadyOffsets(
   let desired: DesiredAcState | null = null;
   let since = Infinity;
   const minutes = new Set<number>();
+  const observations: ThermalSample[] = [];
   for (const sensor of [...measurements].sort(
     (a, b) => Date.parse(a.fetchedAt) - Date.parse(b.fetchedAt),
   )) {
@@ -697,14 +912,29 @@ export function learnSteadyOffsets(
     const minute = Math.floor(at / MINUTE);
     if (
       desired?.power !== "on" ||
-      at - since < 60 * MINUTE ||
       sensor.quality === "invalid" ||
       !Number.isFinite(sensor.temperatureC) ||
       minutes.has(minute)
     )
       continue;
     minutes.add(minute);
-    offsets[desired.mode].push(desired.setpointC - sensor.temperatureC);
+    observations.push({
+      at,
+      indoorC: sensor.temperatureC,
+      outdoorC: 0,
+      power: "on",
+      mode: desired.mode,
+      setpointC: desired.setpointC,
+      minutesSinceCommand: (at - since) / MINUTE,
+    });
+  }
+  const hidden = unobservedOffIntervals(observations);
+  for (const point of observations) {
+    if (
+      point.minutesSinceCommand >= 60 &&
+      !hidden.some((r) => point.at >= r.start && point.at <= r.end)
+    )
+      offsets[point.mode!].push(point.setpointC! - point.indoorC);
   }
   const result = { heat: previous?.heat ?? 1, cool: previous?.cool ?? -1 };
   for (const mode of ["heat", "cool"] as const) {
