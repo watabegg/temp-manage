@@ -7,7 +7,7 @@ import { iso, MINUTE } from "../src/domain/types";
 import worker, { authorized } from "../src";
 import { env } from "cloudflare:workers";
 import type { Env } from "../src/adapters/ports";
-const fixtures = import.meta.glob("../../../contracts/fixtures/*.json", {
+const fixtures = import.meta.glob("../../../contracts/fixtures/**/*.json", {
   eager: true,
   import: "default",
 }) as Record<
@@ -150,6 +150,12 @@ describe("HTTP and archive integration", () => {
         { from: iso(BASE - MINUTE), to: iso(c.now + MINUTE), format: "json" },
         "export",
       );
+      expect(archive.page.predictionModels).toEqual([]);
+      expect(
+        archive.page.records.some(
+          (r) => r.type === "forecast_metrics" && "dateLocal" in r.data,
+        ),
+      ).toBe(false);
       expect(parseArchiveCsv(archive.csv).length).toBeGreaterThan(1);
       const command = {
         requestId: "r",
@@ -173,7 +179,14 @@ describe("HTTP and archive integration", () => {
         commandGeneration: 1,
       };
       archive.page.records.push({ type: "command", data: command });
+      const dailyBefore = s.optimizer("before").daily;
       restoreArchive(repo, archive.page, c.now);
+      expect(s.optimizer("after").daily).toEqual(dailyBefore);
+      expect(
+        repo.storage.sql
+          .exec("SELECT id FROM optimizer_state WHERE id GLOB 'daily:*'")
+          .toArray(),
+      ).toHaveLength(1);
       expect(repo.command(command.commandId)?.result).toBe("outcome_unknown");
       expect(repo.runtime().control).toMatchObject({
         mode: "shadow",

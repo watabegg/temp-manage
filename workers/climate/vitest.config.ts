@@ -97,6 +97,7 @@ export default defineConfig({
         ],
         bindings: {
           APP_TOKEN: "fixture-only-not-a-real-token",
+          OPTIMIZER_MODE: "ai",
           ACTUATION_MODE: "fake",
           RELEASE_ID: "test",
           AC_MIN_C: "16",

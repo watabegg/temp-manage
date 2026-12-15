@@ -28,6 +28,9 @@ export class Home extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     return createHomeApp(this.service).fetch(request);
   }
+  optimizer(requestId: string) {
+    return this.service.optimizer(requestId);
+  }
   async tick(scheduledTime: number): Promise<void> {
     await this.service.tick(scheduledTime);
   }

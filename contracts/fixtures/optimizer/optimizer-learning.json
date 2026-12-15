@@ -1,0 +1,29 @@
+{
+  "operationId": "getOptimizer",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "mode": "ai",
+      "model": {
+        "status": "learning",
+        "readyModes": [],
+        "trainedAt": null,
+        "metrics": null,
+        "params": null
+      },
+      "daily": []
+    }
+  },
+  "responseValid": true
+}

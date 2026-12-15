@@ -1,0 +1,86 @@
+{
+  "operationId": "getOptimizer",
+  "request": {
+    "headers": {
+      "Authorization": "Bearer fixture-only-not-a-real-token"
+    },
+    "path": {},
+    "query": {}
+  },
+  "requestValid": true,
+  "response": {
+    "status": 200,
+    "mediaType": "application/json",
+    "headers": {},
+    "body": {
+      "requestId": "req_fixture",
+      "mode": "ai",
+      "model": {
+        "status": "ready",
+        "readyModes": ["heat"],
+        "trainedAt": "2026-12-15T00:00:00Z",
+        "metrics": {
+          "sampleHours": {
+            "off": 6,
+            "heat": 12,
+            "cool": 0
+          },
+          "holdoutWindows": 30,
+          "mae30C": 0.2,
+          "mae60C": 0.3,
+          "p90At60C": 0.6,
+          "baselineMae60C": 0.5,
+          "byState": {
+            "off": {
+              "holdoutWindows": 15,
+              "mae30C": 0.2,
+              "mae60C": 0.3,
+              "p90At60C": 0.6,
+              "baselineMae60C": 0.5
+            },
+            "heat": {
+              "holdoutWindows": 15,
+              "mae30C": 0.2,
+              "mae60C": 0.3,
+              "p90At60C": 0.3,
+              "baselineMae60C": 0.5
+            },
+            "cool": {
+              "holdoutWindows": 0,
+              "mae30C": null,
+              "mae60C": null,
+              "p90At60C": null,
+              "baselineMae60C": null
+            }
+          }
+        },
+        "params": {
+          "leakPerMinute": 0.001,
+          "gainCPerMinute": 0.01,
+          "heat": {
+            "kPerMinute": 0.02,
+            "offsetC": 1
+          },
+          "cool": null
+        }
+      },
+      "daily": [
+        {
+          "dateLocal": "2026-12-15",
+          "policy": "mixed",
+          "observedMinutes": 60,
+          "outOfBandDegreeMinutes": 4.5,
+          "maxDeviationC": 0.5,
+          "estimatedOnMinutes": 30,
+          "setpointOutdoorDegreeHours": 8,
+          "irSends": 3,
+          "irSendsDuringSleep": 2,
+          "manualCommands": 1,
+          "aiDecisions": 2,
+          "aiDisagreedWithRule": 1
+        }
+      ]
+    }
+  },
+  "responseValid": true
+}

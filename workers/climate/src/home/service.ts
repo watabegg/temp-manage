@@ -1,4 +1,20 @@
-import { nightTrend, updateCalibration } from "./calibration";
+import { loadThermalModel, updateThermalModel } from "./thermal-store";
+import { createOutdoorAt, createProjector } from "../domain/thermal";
+import {
+  buildOptimizerContext,
+  type OptimizerContext,
+} from "../domain/decision-context";
+import type {
+  OptimizerMode,
+  PolicyComparison,
+} from "../domain/optimizer-types";
+import {
+  recordMinute,
+  recordSend,
+  recordDecision,
+  recentDaily,
+  pruneDaily,
+} from "./metrics";
 import type * as DTO from "../generated/contracts";
 import type {
   Clock,
@@ -8,7 +24,7 @@ import type {
   Notifier,
   Capability,
   Candidate,
-  DecisionContext,
+  Decision,
   Trend,
 } from "../domain/types";
 import { iso, MINUTE } from "../domain/types";
@@ -22,12 +38,15 @@ import {
 } from "../domain/presence";
 import {
   displayedDecisionReason,
+  candidateReasonTemplate,
+  decisionReasonTemplate,
   suppressionReasonTemplate,
 } from "../domain/decision-reason";
 import {
   CandidateBuilder,
   comfortRequired,
   rulesOnly,
+  rulePolicy,
 } from "../domain/candidates";
 import { predict, intervention } from "../domain/prediction";
 import { sleepWindow } from "../domain/time";
@@ -59,6 +78,13 @@ function denied(
 const sensorFailureMessage = "温湿度計に接続できません";
 const testMessage = "Temp Manage のテスト通知です。";
 const id = (): string => crypto.randomUUID();
+// A definite rejection cannot change the estimated state. Unknown outcomes still fence it.
+function stateCommand(r: Runtime) {
+  return r.lastCommand?.result === "failed_definite"
+    ? (r.lastAcceptedCommand ?? null)
+    : r.lastCommand;
+}
+
 export class HomeService {
   constructor(
     readonly repo: Repository,
@@ -136,6 +162,44 @@ export class HomeService {
         stepC > 0,
     };
   }
+  private optimizerMode(): OptimizerMode {
+    return this.env.OPTIMIZER_MODE === "rules" ? "rules" : "ai";
+  }
+  optimizer(requestId: string): DTO.OptimizerResponse {
+    const model = loadThermalModel(this.repo);
+    return {
+      requestId,
+      mode: this.optimizerMode(),
+      model: model
+        ? {
+            status: model.status,
+            readyModes: model.readyModes,
+            trainedAt: model.trainedAt,
+            metrics: model.metrics,
+            params: model.params,
+          }
+        : {
+            status: "learning",
+            readyModes: [],
+            trainedAt: null,
+            metrics: null,
+            params: null,
+          },
+      daily: recentDaily(this.repo, 14, this.now()),
+    };
+  }
+  private freshWeather(): DTO.Weather | null {
+    const weather = this.repo.runtime().lastWeatherAt
+      ? this.repo.latestWeather()
+      : null;
+    const now = this.now();
+    return weather &&
+      now - Date.parse(weather.fetchedAt) < 60 * MINUTE &&
+      now - Date.parse(weather.sourceTime) < 60 * MINUTE &&
+      Date.parse(weather.sourceTime) <= now + 5 * MINUTE
+      ? weather
+      : null;
+  }
   settings(requestId: string): DTO.SettingsResponse {
     const s = this.repo.settings();
     return {
@@ -149,7 +213,7 @@ export class HomeService {
     const r = this.fresh(),
       sensor = this.repo.latestSensor(),
       weather = r.lastWeatherAt ? this.repo.latestWeather() : null,
-      last = r.lastCommand;
+      last = stateCommand(r);
     const estimated =
       last?.result === "api_accepted"
         ? last.desiredState.power === "on"
@@ -204,7 +268,7 @@ export class HomeService {
           workersAi: r.providers.workersAi.health,
           rules: "healthy",
         },
-        lastCommandResult: last?.result ?? null,
+        lastCommandResult: r.lastCommand?.result ?? null,
         lastPresenceEvidenceAt: r.presence.state.lastPresenceEvidenceAt,
         pushHealth: r.pushHealth,
         dailyAttempts,
@@ -442,6 +506,7 @@ export class HomeService {
     digest: string,
     created: string | null,
     decisionId: string | null,
+    duringSleep = sleepWindow(this.now(), this.repo.settings().values).active,
   ): DTO.CommandRecord {
     this.reconcile(r, this.now());
     if (r.activeCommandId)
@@ -486,6 +551,12 @@ export class HomeService {
       commandGeneration: r.commandGeneration,
     };
     this.repo.insertCommand(scope, digest, c);
+    recordSend(this.repo, {
+      now: this.now(),
+      policy: this.optimizerMode(),
+      duringSleep,
+      manual: source === "manual",
+    });
     this.repo.saveRequest(scope, digest, c, c.preparedAt);
     r.activeCommandId = c.commandId;
     r.commandLeaseUntil = this.now() + 15000;
@@ -562,6 +633,7 @@ export class HomeService {
         r.activeCommandId === command.commandId
       ) {
         r.lastCommand = current;
+        if (result === "api_accepted") r.lastAcceptedCommand = current;
         r.activeCommandId = null;
         r.commandLeaseUntil = 0;
       }
@@ -635,7 +707,7 @@ export class HomeService {
   }
   private candidateInput(r: Runtime, dwellMinutes: number, trend: Trend) {
     const settings = this.repo.settings().values,
-      last = r.lastCommand,
+      last = stateCommand(r),
       now = this.now();
     const band =
       settings.comfortBands[settings.season][
@@ -647,8 +719,7 @@ export class HomeService {
       last.desiredState.mode === settings.season &&
       last.desiredState.power === "on" &&
       last.dispatchedAt &&
-      now - Date.parse(last.dispatchedAt) >= 10 * MINUTE &&
-      now - Date.parse(last.dispatchedAt) < 60 * MINUTE
+      now - Date.parse(last.dispatchedAt) >= 10 * MINUTE
     ) {
       const after = this.repo.sensorHistory(now - 6 * MINUTE, now);
       const first = after[0],
@@ -669,7 +740,59 @@ export class HomeService {
               : v.temperatureC > band.maxC),
         );
     }
+    const sensor = this.repo.latestSensor();
+    const projector = createProjector(loadThermalModel(this.repo), {
+      indoorC: sensor?.temperatureC ?? NaN,
+      outdoorAt: createOutdoorAt(this.freshWeather(), now),
+      band,
+      capability: this.capability(),
+    });
+    const optional = this.repo.storage.sql
+      .exec<{ at: string }>(
+        "SELECT c.at FROM commands c JOIN decisions d ON d.id=json_extract(c.data_json,'$.decisionId') WHERE c.at>? AND c.status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(d.input_snapshot,'$.isSleep')=1 AND json_extract(d.input_snapshot,'$.chosenCandidate.basis') IN ('predictive','energy') ORDER BY c.at DESC",
+        iso(now - 60 * MINUTE),
+      )
+      .toArray();
+    const previousSetting = this.repo.storage.sql
+      .exec<{ data_json: string }>(
+        "SELECT data_json FROM commands WHERE status='api_accepted' AND json_extract(data_json,'$.desiredState.power')='on' AND json_extract(data_json,'$.desiredState.mode')=? ORDER BY at DESC LIMIT 1",
+        settings.season,
+      )
+      .toArray()[0];
+    const previousOpposite =
+      last &&
+      this.repo.storage.sql
+        .exec<{ at: string }>(
+          "SELECT at FROM commands WHERE status='api_accepted' AND json_extract(data_json,'$.desiredState.power')<>? ORDER BY at DESC LIMIT 1",
+          last.desiredState.power,
+        )
+        .toArray()[0];
+    const powerChange =
+      last &&
+      this.repo.storage.sql
+        .exec<{ at: string }>(
+          "SELECT at FROM commands WHERE status='api_accepted' AND at>? AND json_extract(data_json,'$.desiredState.power')=? ORDER BY at LIMIT 1",
+          previousOpposite?.at ?? "",
+          last.desiredState.power,
+        )
+        .toArray()[0];
     return {
+      projector,
+      isSleep: sleepWindow(now, settings).active,
+      sleepOptionalCommandsLastHour: optional.length,
+      sleepOptionalResumeAt: optional[0]
+        ? Date.parse(optional[0].at) + 60 * MINUTE
+        : null,
+      powerChangedAt: powerChange ? Date.parse(powerChange.at) : null,
+      lastSameModeSetpointC: previousSetting
+        ? (JSON.parse(previousSetting.data_json) as DTO.CommandRecord)
+            .desiredState.setpointC
+        : null,
+      optionalLimitResumeAt: this.repo.commandLimitResumeAt(
+        now - 60 * MINUTE,
+        undefined,
+        3,
+      ),
       now: this.now(),
       allowed: permission(r.presence, this.now()).allowed,
       paused: r.control.paused,
@@ -680,10 +803,11 @@ export class HomeService {
       settings,
       reassertNeeded,
       capability: this.capability(),
-      lastCommand: r.lastCommand,
+      lastCommand: last,
+      lastAttempt: r.lastCommand,
       commandsLastHour: this.repo.commandsSince(this.now() - 60 * MINUTE),
       offCommandsLastHour: this.repo.commandsSince(now - 60 * MINUTE, "off"),
-      onLimitResumeAt: this.repo.commandLimitResumeAt(now - 60 * MINUTE, "on"),
+      onLimitResumeAt: this.repo.commandLimitResumeAt(now - 60 * MINUTE),
       offLimitResumeAt: this.repo.commandLimitResumeAt(
         now - 60 * MINUTE,
         "off",
@@ -713,7 +837,7 @@ export class HomeService {
           const inRate = Number(this.env.OPENAI_INPUT_MICRO_USD_PER_MILLION),
             outRate = Number(this.env.OPENAI_OUTPUT_MICRO_USD_PER_MILLION);
           const maxCost =
-            ((maxTokens - 800) * inRate + 800 * outRate) / 1_000_000;
+            ((maxTokens - 1200) * inRate + 1200 * outRate) / 1_000_000;
           if (
             p.openUntil > this.now() ||
             !Number.isFinite(tokenLimit) ||
@@ -820,6 +944,58 @@ export class HomeService {
           r.pushHealth = "unavailable";
         });
       }
+      const hour = Math.floor(this.now() / (60 * MINUTE));
+      const trainingDue = this.repo.mutate((r) => {
+        if (r.lastThermalTrainingHour === hour) return false;
+        r.lastThermalTrainingHour = hour;
+        return true;
+      });
+      if (trainingDue) {
+        try {
+          updateThermalModel(this.repo, this.now());
+        } catch {
+          this.repo.job(id(), "thermal_failure:" + hour, "diagnostic", {
+            code: "thermal_training_failed",
+          });
+        }
+      }
+      this.repo.mutate((r) => {
+        const now = this.now(),
+          minute = Math.floor(now / MINUTE);
+        if (r.lastControlMetricsMinute === minute) return;
+        const settings = this.repo.settings().values,
+          sensor = this.repo.latestSensor();
+        const estimated = stateCommand(r);
+        recordMinute(this.repo, {
+          now,
+          policy: this.optimizerMode(),
+          automationPermitted:
+            permission(r.presence, now).allowed &&
+            !r.control.paused &&
+            r.control.mode === "auto" &&
+            r.control.actuationArmed &&
+            this.capability().verified &&
+            this.env.SENSOR_LATENCY_VERIFIED === "true",
+          temperatureC:
+            sensor &&
+            r.sensorHealthy &&
+            sensor.quality !== "invalid" &&
+            now - Date.parse(sensor.fetchedAt) <= 5 * MINUTE &&
+            Date.parse(sensor.fetchedAt) <= now
+              ? sensor.temperatureC
+              : null,
+          band: settings.comfortBands[settings.season][
+            sleepWindow(now, settings).active ? "sleep" : "day"
+          ],
+          estimatedAc:
+            estimated?.result === "api_accepted"
+              ? estimated.desiredState
+              : null,
+          outdoorC: this.freshWeather()?.temperatureC ?? null,
+        });
+        r.lastControlMetricsMinute = minute;
+        pruneDaily(this.repo, now);
+      });
       await this.evaluateDue();
       try {
         this.repo.maintain(this.now());
@@ -966,25 +1142,35 @@ export class HomeService {
       const events = detectEvents(r.events, sensor, history, now, values),
         reviewSlot = Math.floor(now / (30 * MINUTE)),
         jobs = this.repo.jobs("evaluate");
-      const trend = nightTrend(
-        this.repo,
+      const trend = predict(
+        history,
         now,
-        predict(
-          history,
-          now,
-          r.lastCommand?.dispatchedAt
-            ? Date.parse(r.lastCommand.dispatchedAt)
-            : null,
-        ),
-        sensor?.temperatureC,
+        r.lastCommand?.dispatchedAt
+          ? Date.parse(r.lastCommand.dispatchedAt)
+          : null,
       );
+      const model = loadThermalModel(this.repo);
+      const modelStatus = canonical({
+        status: model?.status ?? "learning",
+        readyModes: model?.readyModes ?? [],
+      });
+      const bandKey = canonical({
+        season: values.season,
+        band: evidence.band,
+        sleep: sleepWindow(now, values).active,
+      });
+      if (r.lastOptimizerBand !== bandKey) events.triggers.push("band_changed");
+      if (r.lastOptimizerModelStatus !== modelStatus)
+        events.triggers.push("model_changed");
+      r.lastOptimizerBand = bandKey;
+      r.lastOptimizerModelStatus = modelStatus;
       const trendCandidates = CandidateBuilder(
         this.candidateInput(r, events.dwellMinutes, trend),
       );
       if (
         trend.status !== "insufficient" &&
         trendCandidates.some((c) => c.action === "set") &&
-        now - r.events.lastTrendEvent >= 10 * MINUTE
+        now - r.events.lastTrendEvent >= 20 * MINUTE
       ) {
         events.triggers.push("trend");
         r.events.lastTrendEvent = now;
@@ -995,12 +1181,24 @@ export class HomeService {
       }
       if (jobs.length) events.triggers.push("manual_evaluation");
       const suppression = trendCandidates[0]!.suppression;
-      const suppressionKey = canonical(suppression?.reason ?? null);
+      const suppressionKey = canonical(suppression ?? null);
       const suppressionChanged =
         suppressionKey !== (r.lastCandidateSuppression ?? "null");
       if (suppressionChanged) events.triggers.push("suppression_changed");
       r.lastCandidateSuppression = suppressionKey;
-      if (!events.triggers.length) return null;
+      if (
+        events.triggers.some((t) =>
+          [
+            "trend",
+            "periodic_review",
+            "band_changed",
+            "model_changed",
+            "manual_evaluation",
+          ].includes(t),
+        )
+      )
+        r.optimizerAiPending = true;
+      if (!events.triggers.length && !r.optimizerAiPending) return null;
       for (const job of jobs) this.repo.setJob(job.id, "completed");
       const recent =
         r.lastDecisionAt &&
@@ -1025,7 +1223,7 @@ export class HomeService {
           .sensorUsable,
         capability: this.capability(),
         commandGeneration: r.commandGeneration,
-        suppression: suppression?.reason,
+        suppression,
       });
       if (blockedByRecent || !permitted) {
         const gate = r.control.paused
@@ -1042,7 +1240,13 @@ export class HomeService {
           cooldown: "前回の判断から10分以内のため見送りました。",
         };
         const state = canonical({ skipState, gate, action: "hold" });
-        if (gate !== "cooldown" && r.lastNoAiSkip !== state)
+        if (gate !== "cooldown" && r.lastNoAiSkip !== state) {
+          const comparison: PolicyComparison = {
+            ruleCandidateId: "hold",
+            chosenCandidateId: "hold",
+            policy: this.optimizerMode(),
+            modelStatus: model?.status ?? "learning",
+          };
           this.repo.decision(
             {
               decisionId: id(),
@@ -1058,11 +1262,13 @@ export class HomeService {
               gate,
               executable: false,
             },
-            { triggers: events.triggers },
+            { triggers: events.triggers, comparison },
             null,
             "skipped",
             {},
           );
+          recordDecision(this.repo, { now, comparison, aiUsed: false });
+        }
         if (gate !== "cooldown") r.lastNoAiSkip = state;
         this.repo.job(
           id(),
@@ -1076,42 +1282,94 @@ export class HomeService {
         );
         return null;
       }
-      const aiAllowed =
-        !rulesOnly(trendCandidates) && r.daily.decisionCycles < 100;
-      if (aiAllowed) r.daily.decisionCycles++;
+      const mode = this.optimizerMode();
+      const optional = !rulesOnly(trendCandidates);
+      // Keep pending triggers until the next AI slot; required comfort control bypasses this throttle.
+      if (
+        optional &&
+        mode === "ai" &&
+        (!r.optimizerAiPending ||
+          (r.lastAiAt !== undefined && now - r.lastAiAt < 20 * MINUTE))
+      )
+        return null;
+      let aiAllowed =
+        mode === "ai" &&
+        optional &&
+        !!r.optimizerAiPending &&
+        r.daily.decisionCycles < 100;
+      const candidates = trendCandidates;
+      const estimated = stateCommand(r);
+      const fallback = rulePolicy(candidates, {
+        season: values.season,
+        band: evidence.band,
+        temperatureC: sensor?.temperatureC ?? null,
+        estimatedOn:
+          estimated?.result === "api_accepted" &&
+          estimated.desiredState.power === "on" &&
+          estimated.desiredState.mode === values.season,
+        trend,
+      });
+      let context: OptimizerContext | null = null;
+      if (aiAllowed) {
+        try {
+          context = buildOptimizerContext({
+            now,
+            settings: values,
+            sensor: this.candidateInput(r, events.dwellMinutes, trend)
+              .sensorUsable
+              ? sensor
+              : null,
+            history: history.map((s) => ({
+              at: s.fetchedAt,
+              temperatureC: s.temperatureC,
+            })),
+            slopeCPerMinute:
+              trend.status === "insufficient" ? null : trend.slopeCPerMinute,
+            weather: this.freshWeather(),
+            lastCommand: estimated,
+            commandsLastHour: this.repo.commandsSince(now - 60 * MINUTE),
+            model,
+            candidates,
+          });
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            error.message !== "optimizer_context_too_large"
+          )
+            throw error;
+          aiAllowed = false;
+          this.repo.job(
+            id(),
+            "optimizer_context_failure:" + Math.floor(now / MINUTE),
+            "diagnostic",
+            { code: "optimizer_context_too_large" },
+          );
+        }
+      }
+      if (aiAllowed) {
+        r.daily.decisionCycles++;
+        r.lastAiAt = now;
+      }
+      r.optimizerAiPending = false;
       const lease = {
         ownerRunId: id(),
         expiresAt: now + 90000,
         fencingGeneration: ++r.inferenceGeneration,
       };
       r.inference = lease;
-      const candidates = trendCandidates,
-        weather = r.lastWeatherAt ? this.repo.latestWeather() : null;
-      const { weatherLocation: _location, ...settings } = values;
-      const context: DecisionContext = {
-        triggers: events.triggers,
-        candidates,
-        temperatureC: sensor?.temperatureC ?? null,
-        history: history
-          .filter((_, idx) => idx % 5 === 0)
-          .slice(-24)
-          .map((s) => ({ at: s.fetchedAt, temperatureC: s.temperatureC })),
-        weather:
-          weather &&
-          now - Date.parse(weather.fetchedAt) < 60 * MINUTE &&
-          now - Date.parse(weather.sourceTime) < 60 * MINUTE &&
-          Date.parse(weather.sourceTime) <= now + 5 * MINUTE
-            ? weather
-            : null,
-        forecast: trend,
-        permission: permission(r.presence, now),
-        lastCommand: r.lastCommand,
-        controlRevision: r.revision,
-        settings,
-      };
       return {
         lease,
         context,
+        candidates,
+        fallback,
+        revision: r.revision,
+        comparison: {
+          ruleCandidateId: fallback.candidateId,
+          chosenCandidateId: fallback.candidateId,
+          policy: mode,
+          modelStatus: model?.status ?? "learning",
+        } satisfies PolicyComparison,
+        triggers: events.triggers,
         version: this.repo.settings().version,
         sensor,
         aiAllowed,
@@ -1128,17 +1386,17 @@ export class HomeService {
         : { reserve: () => false, success: () => {}, failure: () => {} },
       this.ports.clock,
     );
-    let decision;
-    try {
-      decision = await deadline(40000, (s) =>
-        provider.decide(claim.context, s),
-      );
-    } catch {
-      this.repo.mutate((r) => {
-        if (r.inference?.fencingGeneration === claim.lease.fencingGeneration)
-          r.inference = null;
-      });
-      return;
+    let decision: Decision = claim.fallback;
+    if (claim.aiAllowed && claim.context) {
+      try {
+        decision = await deadline(40000, (signal) =>
+          provider.decide(claim.context!, signal, () => claim.fallback),
+        );
+      } catch {
+        decision = claim.fallback;
+        provider.provider = "rules";
+        provider.model = null;
+      }
     }
     const command = this.repo.mutate((r) => {
       this.reconcile(r, this.now());
@@ -1149,22 +1407,16 @@ export class HomeService {
       if (owns) r.inference = null;
       const sensor = this.repo.latestSensor(),
         history = this.repo.sensorHistory(this.now() - 30 * MINUTE, this.now()),
-        trend = nightTrend(
-          this.repo,
+        trend = predict(
+          history,
           this.now(),
-          predict(
-            history,
-            this.now(),
-            r.lastCommand?.dispatchedAt
-              ? Date.parse(r.lastCommand.dispatchedAt)
-              : null,
-          ),
-          sensor?.temperatureC,
+          r.lastCommand?.dispatchedAt
+            ? Date.parse(r.lastCommand.dispatchedAt)
+            : null,
         );
-      const candidates = CandidateBuilder(
-        this.candidateInput(r, claim.dwell, trend),
-      );
-      const selected = claim.context.candidates.find(
+      const input = this.candidateInput(r, claim.dwell, trend);
+      const candidates = CandidateBuilder(input);
+      const selected = claim.candidates.find(
         (c) => c.id === decision.candidateId,
       )!;
       const stillCandidate =
@@ -1177,7 +1429,7 @@ export class HomeService {
         );
       const valid =
         leaseValid &&
-        r.revision === claim.context.controlRevision &&
+        r.revision === claim.revision &&
         this.repo.settings().version === claim.version &&
         (selected.action === "hold" ||
           (sensor &&
@@ -1202,7 +1454,11 @@ export class HomeService {
         gate,
         action: valid ? selected.action : "hold",
       });
-      if (!noAiSkip || r.lastNoAiSkip !== state)
+      if (!noAiSkip || r.lastNoAiSkip !== state) {
+        const comparison = {
+          ...claim.comparison,
+          chosenCandidateId: valid ? selected.id : "hold",
+        };
         this.repo.decision(
           {
             decisionId,
@@ -1213,16 +1469,33 @@ export class HomeService {
             executable: gate === "validated" && selected.action !== "hold",
             reasonCode: valid ? decision.reasonCode : "insufficient_data",
             reasonJa: valid
-              ? decision.reasonJa
-              : "判断中に実行条件を確認できなくなったため見送りました。",
+              ? candidateReasonTemplate(selected, gate)
+              : decisionReasonTemplate(
+                  "insufficient_data",
+                  "hold",
+                  "cancelled",
+                ),
             action: valid ? selected.action : "hold",
             controlRevision: r.revision,
           },
-          claim.context,
+          {
+            context: claim.context,
+            candidates: claim.candidates,
+            chosenCandidate: valid ? selected : claim.candidates[0],
+            comparison,
+            isSleep: input.isSleep,
+            triggers: claim.triggers,
+          },
           provider.model,
           valid ? "validated" : "cancelled",
           r.daily,
         );
+        recordDecision(this.repo, {
+          now: this.now(),
+          comparison,
+          aiUsed: provider.provider !== "rules",
+        });
+      }
       if (noAiSkip) r.lastNoAiSkip = state;
       else delete r.lastNoAiSkip;
       if (leaseValid) {
@@ -1245,6 +1518,7 @@ export class HomeService {
         "automatic",
         null,
         decisionId,
+        input.isSleep,
       );
     });
     if (command) await this.dispatch(command);
@@ -1279,12 +1553,6 @@ export class HomeService {
           f.id,
         );
       }
-      const day = Math.floor(now / 86400000);
-      if (r.lastTrainingDay !== day) {
-        updateCalibration(this.repo, now);
-        r.lastTrainingDay = day;
-        this.repo.save(r);
-      }
       const night = sleepWindow(now, this.repo.settings().values);
       const heuristic = predict(
         this.repo.sensorHistory(now - 30 * MINUTE, now),
@@ -1294,10 +1562,7 @@ export class HomeService {
           : null,
       );
       for (const horizon of [15, 30] as const) {
-        const trend =
-          horizon === 30
-            ? nightTrend(this.repo, now, heuristic, sensor.temperatureC)
-            : heuristic;
+        const trend = heuristic;
         // Sample one issue per quarter hour for bounded daily training.
         const nightId =
           horizon === 30 && night.active && Math.floor(now / MINUTE) % 15 === 0
@@ -1474,11 +1739,11 @@ export class HomeService {
         this.now() - away.startedAt >= 60 * MINUTE &&
         this.now() - away.startedAt < 90 * MINUTE &&
         ["away", "leaving"].includes(r.presence.state.observedState) &&
-        (r.lastCommand?.desiredState.power === "on" ||
+        (stateCommand(r)?.desiredState.power === "on" ||
           this.repo.settings().values.remindWhenUnknown)
       ) {
         const message =
-          r.lastCommand?.desiredState.power === "on"
+          stateCommand(r)?.desiredState.power === "on"
             ? "エアコンを消し忘れている可能性があります。実際の運転状態は未確認です。"
             : "外出から1時間です。空調の消し忘れをご確認ください。運転状態は不明です。";
         this.insertNotification(
@@ -1751,8 +2016,20 @@ export class HomeService {
           type: v.kind,
           data: JSON.parse(v.data_json),
         } as DTO.EventsItem;
-        if (item.type === "decision")
-          item.data.reasonJa = displayedDecisionReason(item.data);
+        if (item.type === "decision") {
+          const snapshot = this.repo.storage.sql
+            .exec<{ input_snapshot: string }>(
+              "SELECT input_snapshot FROM decisions WHERE id=?",
+              item.data.decisionId,
+            )
+            .one();
+          const candidate = (
+            JSON.parse(snapshot.input_snapshot) as {
+              chosenCandidate?: Candidate;
+            }
+          ).chosenCandidate;
+          item.data.reasonJa = displayedDecisionReason(item.data, candidate);
+        }
         // Older records contain diagnostic codes or the former app name.
         if (item.type === "notification") {
           if (item.data.kind === "dependency_failure")

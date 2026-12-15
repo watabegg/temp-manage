@@ -1,17 +1,12 @@
-import type {
-  Decision,
-  DecisionContext,
-  DecisionProvider,
-  Clock,
-} from "../domain/types";
+import type { Decision, Clock } from "../domain/types";
+import type { OptimizerContext } from "../domain/decision-context";
+import { MAX_OPTIMIZER_CONTEXT_CHARS } from "../domain/decision-context";
 import type { CommonHealth } from "../generated/contracts";
 import type { Env } from "./ports";
 import { deadline, boundedJson, object } from "./io";
-import {
-  decisionReasonTemplate,
-  usableJapaneseReason,
-} from "../domain/decision-reason";
-import { ruleDecision, rulesOnly } from "../domain/candidates";
+import { candidateReasonTemplate } from "../domain/decision-reason";
+const SYSTEM_PROMPT =
+  "家庭用エアコンの運転計画者。今後60分を見通して、候補から次の一手を1つ選ぶ。優先順位は (1) 快適帯の維持 (2) 消費の小ささ（relativeEnergy）(3) 送信回数の少なさ（就寝中は特に）。予測の差が不確かさより小さいときはholdを選ぶ。候補以外は禁止。candidateId、reasonCode、reasonJaをJSONで返す。reasonCodeはcomfort_risk、energy_opportunity、stable、insufficient_dataのいずれか。";
 export type ProviderName = "openai" | "workersAi";
 export type DecisionAccounting = {
   reserve: (provider: ProviderName, maxTokens: number) => boolean;
@@ -29,26 +24,27 @@ export type ProviderState = {
 };
 export function validateDecision(
   raw: unknown,
-  context: DecisionContext,
+  context: Pick<OptimizerContext, "candidates">,
 ): Decision {
   const d = object(raw);
   if (
     Object.keys(d).sort().join(",") !== "candidateId,reasonCode,reasonJa" ||
     typeof d.candidateId !== "string" ||
     !context.candidates.some((c) => c.id === d.candidateId) ||
+    typeof d.reasonCode !== "string" ||
     ![
       "comfort_risk",
       "energy_opportunity",
       "stable",
       "insufficient_data",
-    ].includes(String(d.reasonCode)) ||
+    ].includes(d.reasonCode) ||
     typeof d.reasonJa !== "string"
   )
     throw new Error("invalid_decision");
   return d as Decision;
 }
 export function decisionSchema(
-  context: DecisionContext,
+  context: Pick<OptimizerContext, "candidates">,
 ): Record<string, unknown> {
   return {
     type: "object",
@@ -74,7 +70,7 @@ export function decisionSchema(
 }
 const usageNumber = (x: unknown): number | null =>
   typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null;
-export class ProviderChain implements DecisionProvider {
+export class ProviderChain {
   provider: "openai" | "workers_ai" | "rules" = "rules";
   model: string | null = null;
   attempted = false;
@@ -84,17 +80,23 @@ export class ProviderChain implements DecisionProvider {
     private clock: Clock,
   ) {}
   async decide(
-    context: DecisionContext,
+    context: OptimizerContext,
     signal: AbortSignal,
+    fallback: () => Decision,
   ): Promise<Decision> {
     this.provider = "rules";
     this.model = null;
     this.attempted = false;
-    if (rulesOnly(context.candidates)) return ruleDecision(context.candidates);
+    if (
+      context.candidates.every((c) => c.action === "hold") ||
+      context.candidates.some((c) => c.basis === "need" || c.basis === "excess")
+    )
+      return validateDecision(fallback(), context);
     const prompt = JSON.stringify(context);
-    if (prompt.length > 16000) return ruleDecision(context.candidates);
+    if (prompt.length > MAX_OPTIMIZER_CONTEXT_CHARS)
+      return validateDecision(fallback(), context);
     const started = this.clock.now();
-    const maxTokens = new TextEncoder().encode(prompt).length + 4096 + 800;
+    const maxTokens = new TextEncoder().encode(prompt).length + 4096 + 1200;
     if (
       this.env.OPENAI_API_KEY &&
       this.accounting.reserve("openai", maxTokens)
@@ -114,13 +116,12 @@ export class ProviderChain implements DecisionProvider {
               body: JSON.stringify({
                 model: this.env.OPENAI_MODEL,
                 store: false,
-                reasoning: { effort: "low" },
-                max_output_tokens: 800,
+                reasoning: { effort: "medium" },
+                max_output_tokens: 1200,
                 input: [
                   {
                     role: "system",
-                    content:
-                      "提示された候補から一つ選び、短い日本語の理由を返してください。候補以外の操作は禁止です。",
+                    content: SYSTEM_PROMPT,
                   },
                   { role: "user", content: prompt },
                 ],
@@ -187,8 +188,7 @@ export class ProviderChain implements DecisionProvider {
                 messages: [
                   {
                     role: "system",
-                    content:
-                      "Choose only a provided candidate and return JSON with candidateId, reasonCode, reasonJa.",
+                    content: SYSTEM_PROMPT,
                   },
                   { role: "user", content: prompt },
                 ],
@@ -224,18 +224,29 @@ export class ProviderChain implements DecisionProvider {
     }
     this.provider = "rules";
     this.model = null;
-    return validateDecision(ruleDecision(context.candidates), context);
+    return validateDecision(fallback(), context);
   }
-  private withReason(decision: Decision, context: DecisionContext): Decision {
-    const action = context.candidates.find(
+  private withReason(decision: Decision, context: OptimizerContext): Decision {
+    const candidate = context.candidates.find(
       (c) => c.id === decision.candidateId,
-    )!.action;
+    )!;
     return {
       ...decision,
-      reasonJa:
-        this.provider === "openai" && usableJapaneseReason(decision.reasonJa)
-          ? decision.reasonJa
-          : decisionReasonTemplate(decision.reasonCode, action),
+      reasonJa: candidateReasonTemplate({
+        id: candidate.id,
+        action: candidate.action,
+        desired:
+          candidate.setpointC === null
+            ? null
+            : {
+                power: "on",
+                mode: context.season,
+                setpointC: candidate.setpointC,
+                fan: "auto",
+              },
+        ...(candidate.basis === null ? {} : { basis: candidate.basis }),
+        projection: candidate.projection,
+      }),
     };
   }
 }

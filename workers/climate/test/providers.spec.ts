@@ -1,243 +1,287 @@
+import { env } from "cloudflare:workers";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { ProviderChain, validateDecision } from "../src/adapters/decision";
+import {
+  ProviderChain,
+  validateDecision,
+  decisionSchema,
+} from "../src/adapters/decision";
+import type { Env } from "../src/adapters/ports";
 import { deadline, DeadlineError } from "../src/adapters/io";
-import { harness, sync, reading, predictiveChoice } from "./harness";
-import { MINUTE, DEFAULT_SETTINGS } from "../src/domain/types";
-import { insufficient } from "../src/domain/prediction";
-import type { DecisionContext } from "../src/domain/types";
+import {
+  buildOptimizerContext,
+  type OptimizerContext,
+} from "../src/domain/decision-context";
+import { DEFAULT_SETTINGS } from "../src/domain/types";
+import { displayedDecisionReason } from "../src/domain/decision-reason";
+import type { EventsDecision } from "../src/generated/contracts";
+
+const now = Date.parse("2026-12-15T03:00:00Z");
 const answer = {
-  candidateId: "set",
-  reasonCode: "comfort_risk",
-  reasonJa: "室温が低いため調整します。",
+  candidateId: "on",
+  reasonCode: "comfort_risk" as const,
+  reasonJa: "モデルが書いた理由をそのまま表示します。",
 };
-const context: DecisionContext = {
-  triggers: ["periodic_review"],
+const context = buildOptimizerContext({
+  now,
+  settings: DEFAULT_SETTINGS,
+  sensor: { temperatureC: 20.2, relativeHumidityPct: 45 },
+  history: [],
+  slopeCPerMinute: -0.03,
+  weather: null,
+  lastCommand: null,
+  commandsLastHour: 0,
+  model: null,
   candidates: [
-    { id: "hold", action: "hold", desired: null },
+    { id: "hold", action: "hold", desired: null, projection: null },
     {
-      id: "set",
+      id: "on",
       action: "set",
       basis: "predictive",
+      projection: null,
       desired: { power: "on", mode: "heat", fan: "auto", setpointC: 22 },
     },
   ],
-  temperatureC: 19,
-  history: [],
-  weather: null,
-  forecast: insufficient(),
-  permission: {
-    allowed: true,
-    basis: "normal",
-    expiresAt: "2026-12-16T00:00:00Z",
-    evidenceEventId: "e",
-  },
-  lastCommand: null,
-  controlRevision: 1,
-  settings: DEFAULT_SETTINGS,
-};
-afterEach(() => vi.restoreAllMocks());
-const pending = <T>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-};
-describe("inference fencing", () => {
-  it("T02 LEAVING during AI rejects unissued ON and OFF", () =>
-    harness(
-      async (s, p, c, repo) => {
-        predictiveChoice(p, c, repo);
-        const deferred = pending<unknown>(),
-          run = vi.fn(() => deferred.promise);
-        Object.assign(s.env, { AI: { run } });
-        const tick = s.tick(c.now);
-        await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-        sync(s, "leaving", 2, c.now);
-        deferred.resolve({ response: JSON.stringify(answer) });
-        await tick;
-        expect(p.ac.send).not.toHaveBeenCalled();
-        expect(repo.runtime().lastCommand).toBeNull();
-      },
-      { ACTUATION_MODE: "live" },
-    ));
-  it("T03 new healthy minute sample does not invalidate same candidate", () =>
-    harness(
-      async (s, p, c, repo) => {
-        predictiveChoice(p, c, repo);
-        const deferred = pending<unknown>(),
-          run = vi.fn(() => deferred.promise);
-        Object.assign(s.env, { AI: { run } });
-        const revision = repo.runtime().revision,
-          tick = s.tick(c.now);
-        await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-        c.now += MINUTE;
-        repo.sensor(Math.floor(c.now / MINUTE), reading(20.19, c.now));
-        expect(repo.runtime().revision).toBe(revision);
-        deferred.resolve({ response: JSON.stringify(answer) });
-        await tick;
-        expect(p.ac.send).toHaveBeenCalledTimes(1);
-      },
-      { ACTUATION_MODE: "live" },
-    ));
-  it("T08 old inference generation cannot dispatch or clear current owner", () =>
-    harness(
-      async (s, p, c, repo) => {
-        predictiveChoice(p, c, repo);
-        const deferred = pending<unknown>(),
-          run = vi.fn(() => deferred.promise);
-        Object.assign(s.env, { AI: { run } });
-        const tick = s.tick(c.now);
-        await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-        repo.mutate((r) => {
-          r.inference = {
-            ownerRunId: "new_owner",
-            fencingGeneration: ++r.inferenceGeneration,
-            expiresAt: c.now + 90000,
-          };
-        });
-        deferred.resolve({ response: JSON.stringify(answer) });
-        await tick;
-        expect(p.ac.send).not.toHaveBeenCalled();
-        expect(repo.runtime().inference?.ownerRunId).toBe("new_owner");
-      },
-      { ACTUATION_MODE: "live" },
-    ));
 });
+const signal = () => new AbortController().signal;
+const fallbackAnswer = {
+  candidateId: "hold",
+  reasonCode: "stable" as const,
+  reasonJa: "現在の指示を維持します。",
+};
+const completed = (value: unknown = answer) =>
+  Response.json({
+    status: "completed",
+    output: [
+      {
+        type: "message",
+        content: [{ type: "output_text", text: JSON.stringify(value) }],
+      },
+    ],
+    usage: { input_tokens: 100, output_tokens: 30 },
+  });
+function setup(options: { reserve?: boolean; openai?: boolean } = {}) {
+  const accounting = {
+    reserve: vi.fn(
+      (_provider: string, _tokens: number) => options.reserve ?? true,
+    ),
+    success: vi.fn(),
+    failure: vi.fn(),
+  };
+  const run = vi.fn(async (_model: string, _input: unknown) => ({
+    response: JSON.stringify(answer),
+  }));
+  const chain = new ProviderChain(
+    {
+      ...env,
+      OPENAI_API_KEY: options.openai === false ? "" : "fixture-only",
+      AI: { run },
+    } as unknown as Env,
+    accounting,
+    { now: () => now },
+  );
+  const fallback = vi.fn(() => fallbackAnswer);
+  return { chain, accounting, run, fallback };
+}
+afterEach(() => vi.restoreAllMocks());
+
 describe("provider validation and fallback", () => {
-  for (const failure of [
+  it("enumerates exactly the offered candidate IDs", () => {
+    expect(decisionSchema(context)).toMatchObject({
+      additionalProperties: false,
+      properties: { candidateId: { enum: ["hold", "on"] } },
+    });
+    expect(validateDecision(answer, context)).toEqual(answer);
+  });
+  it.each([
+    { ...answer, candidateId: "off" },
+    { ...answer, candidateId: "unknown" },
+    { ...answer, reasonCode: "invented" },
+    { ...answer, reasonCode: ["stable"] },
+    { ...answer, reasonJa: null },
+    { ...answer, confidence: "high" },
+    { candidateId: "on", reasonCode: "comfort_risk" },
+  ])("rejects unoffered IDs, unknown reasons and invalid shape: %j", (raw) => {
+    expect(() => validateDecision(raw, context)).toThrow("invalid_decision");
+  });
+
+  it.each([
     "401",
     "429",
     "timeout",
     "refusal",
     "incomplete",
-  ] as const)
-    it("T09 OpenAI " + failure + " falls back exactly once", () =>
-      harness(async (s, p, c) => {
-        const fetchSpy = vi
-          .spyOn(globalThis, "fetch")
-          .mockImplementation(async () => {
-            if (failure === "timeout") throw new DeadlineError();
-            if (failure === "401" || failure === "429")
-              return new Response("{}", { status: Number(failure) });
-            return Response.json(
-              failure === "incomplete"
-                ? { status: "incomplete", output: [] }
-                : {
-                    status: "completed",
-                    output: [
-                      {
-                        type: "message",
-                        content: [{ type: "refusal", refusal: "no" }],
-                      },
-                    ],
-                  },
-            );
-          });
-        const run = vi.fn(async () => ({ response: JSON.stringify(answer) }));
-        Object.assign(s.env, { OPENAI_API_KEY: "fake-key", AI: { run } });
-        const accounting = {
-          reserve: vi.fn(() => true),
-          success: vi.fn(),
-          failure: vi.fn(),
-        };
-        const chain = new ProviderChain(s.env, accounting, p.clock);
-        expect(
-          (await chain.decide(context, new AbortController().signal))
-            .candidateId,
-        ).toBe("set");
-        expect(chain.provider).toBe("workers_ai");
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
-        expect(run).toHaveBeenCalledTimes(1);
-        const body = JSON.parse(fetchSpy.mock.calls[0]![1]!.body as string);
-        expect(body.store).toBe(false);
-        expect(body.reasoning.effort).toBe("low");
-        expect(body.text.format.strict).toBe(true);
-        expect(body.tools).toBeUndefined();
-      }),
+    "invalid_id",
+    "invalid_reason",
+  ])("OpenAI %s falls back to Workers AI exactly once", async (failure) => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => {
+        if (failure === "timeout") throw new DeadlineError();
+        if (failure === "401" || failure === "429")
+          return new Response("{}", { status: Number(failure) });
+        if (failure === "incomplete")
+          return Response.json({ status: "incomplete", output: [] });
+        if (failure === "invalid_id")
+          return completed({ ...answer, candidateId: "off" });
+        if (failure === "invalid_reason")
+          return completed({ ...answer, reasonCode: "unknown" });
+        return Response.json({
+          status: "completed",
+          output: [
+            { type: "message", content: [{ type: "refusal", refusal: "no" }] },
+          ],
+        });
+      });
+    const { chain, accounting, run, fallback } = setup();
+    const result = await chain.decide(context, signal(), fallback);
+    expect(result.candidateId).toBe("on");
+    expect(result.reasonJa).toBe(
+      "室温が下がる見込みのため、暖房を22℃で入れました。",
     );
-  for (const response of [
+    expect(chain.provider).toBe("workers_ai");
+    expect(chain.attempted).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(accounting.reserve.mock.calls.map((c) => c[0])).toEqual([
+      "openai",
+      "workersAi",
+    ]);
+    expect(accounting.failure).toHaveBeenCalledWith(
+      "openai",
+      failure === "401" || failure === "429",
+    );
+    expect(fallback).not.toHaveBeenCalled();
+    const body = JSON.parse(fetchSpy.mock.calls[0]![1]!.body as string);
+    expect(body.store).toBe(false);
+    expect(body.reasoning.effort).toBe("medium");
+    expect(body.max_output_tokens).toBe(1200);
+    expect(body.text.format.strict).toBe(true);
+    expect(body.tools).toBeUndefined();
+    expect(body.input[0].content).toContain(
+      "予測の差が不確かさより小さいときはhold",
+    );
+    expect(run.mock.calls[0]![1]).toMatchObject({
+      messages: [
+        { role: "system", content: body.input[0].content },
+        { role: "user", content: JSON.stringify(context) },
+      ],
+    });
+    expect(accounting.reserve.mock.calls[0]![1]).toBe(
+      new TextEncoder().encode(JSON.stringify(context)).length + 4096 + 1200,
+    );
+  });
+  it.each([
     "{bad json",
     JSON.stringify({ ...answer, candidateId: "unknown" }),
     JSON.stringify({ ...answer, confidence: "high" }),
-  ])
-    it(
-      "T10 invalid Workers AI output falls back to rules: " +
-        response.slice(0, 20),
-      () =>
-        harness(async (s, p) => {
-          Object.assign(s.env, {
-            AI: { run: vi.fn(async () => ({ response })) },
-          });
-          const chain = new ProviderChain(
-            s.env,
-            { reserve: () => true, success: () => {}, failure: () => {} },
-            p.clock,
-          );
-          expect(
-            await chain.decide(context, new AbortController().signal),
-          ).toMatchObject({ candidateId: "set" });
-          expect(chain.provider).toBe("rules");
-        }),
+    JSON.stringify({ ...answer, reasonCode: "unknown" }),
+  ])(
+    "invalid Workers AI response invokes supplied rules: %s",
+    async (response) => {
+      const { chain, run, fallback } = setup({ openai: false });
+      run.mockResolvedValue({ response });
+      expect(await chain.decide(context, signal(), fallback)).toEqual(
+        fallbackAnswer,
+      );
+      expect(fallback).toHaveBeenCalledTimes(1);
+      expect(chain.provider).toBe("rules");
+      expect(chain.model).toBeNull();
+    },
+  );
+  it("both provider failures fall back in the order OpenAI, Workers AI, rules", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unavailable"));
+    const { chain, run, fallback, accounting } = setup();
+    run.mockRejectedValue(new Error("unavailable"));
+    expect(await chain.decide(context, signal(), fallback)).toEqual(
+      fallbackAnswer,
     );
-  it("T23 daily cycles and token budget preserve rules without API attempts", () =>
-    harness(
-      async (s, p, c, repo) => {
-        const run = vi.fn(async () => ({ response: JSON.stringify(answer) }));
-        Object.assign(s.env, { AI: { run } });
-        repo.mutate((r) => {
-          r.daily.decisionCycles = 100;
-          r.daily.inputTokens = 100000;
-        });
-        await s.tick(c.now);
-        expect(run).not.toHaveBeenCalled();
-        expect(
-          repo.storage.sql
-            .exec<{ provider: string }>("SELECT provider FROM decisions")
-            .one().provider,
-        ).toBe("rules");
-        expect(p.ac.send).toHaveBeenCalledTimes(1);
-      },
-      { ACTUATION_MODE: "live" },
-    ));
-  it("T23 persistent breaker suppresses repeated auth failures until sparse probe time", () =>
-    harness(async (s, p, c, repo) => {
-      const fetchSpy = vi
-        .spyOn(globalThis, "fetch")
-        .mockResolvedValue(new Response("{}", { status: 401 }));
-      predictiveChoice(p, c, repo);
-      Object.assign(s.env, { OPENAI_API_KEY: "fake-key" });
-      await s.tick(c.now);
-      c.now += 11 * MINUTE;
-      repo.mutate((r) => {
-        r.lastReviewSlot = -1;
-      });
-      await s.tick(c.now);
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(repo.runtime().providers.openai.openUntil).toBeGreaterThan(c.now);
-    }));
-  it("T26 non-abortable binding is bounded by deadline", async () => {
+    expect(accounting.failure.mock.calls).toEqual([
+      ["openai", false],
+      ["workersAi", false],
+    ]);
+    expect(fallback).toHaveBeenCalledTimes(1);
+  });
+  it("budget refusal preserves rules without a model attempt", async () => {
+    const { chain, run, accounting, fallback } = setup({ reserve: false });
+    expect(await chain.decide(context, signal(), fallback)).toEqual(
+      fallbackAnswer,
+    );
+    expect(accounting.reserve).toHaveBeenCalledTimes(2);
+    expect(run).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(chain.attempted).toBe(false);
+  });
+  it.each(["hold_only", "need", "excess", "oversized"])(
+    "%s contexts skip reservation and all models",
+    async (kind) => {
+      const c = structuredClone(context);
+      if (kind === "hold_only") c.candidates = c.candidates.slice(0, 1);
+      else if (kind === "oversized") c.objective = "あ".repeat(16001);
+      else c.candidates[1]!.basis = kind as "need" | "excess";
+      const { chain, accounting, run, fallback } = setup();
+      expect(await chain.decide(c, signal(), fallback)).toEqual(fallbackAnswer);
+      expect(accounting.reserve).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(chain.attempted).toBe(false);
+    },
+  );
+  it.each([
+    "English only",
+    answer.reasonJa,
+    "理由\nです。",
+    "理由です。".repeat(100),
+  ])("OpenAI reason text is always replaced: %s", async (reasonJa) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      completed({ ...answer, reasonJa }),
+    );
+    const { chain, run, fallback, accounting } = setup();
+    expect(await chain.decide(context, signal(), fallback)).toEqual({
+      ...answer,
+      reasonJa: "室温が下がる見込みのため、暖房を22℃で入れました。",
+    });
+    expect(chain.provider).toBe("openai");
+    expect(accounting.success).toHaveBeenCalledWith("openai", 100, 30);
+    expect(run).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["heat", "stronger", "設定温度を22℃に上げました。"],
+    ["heat", "weaker", "設定温度を22℃に下げました。"],
+    ["cool", "stronger", "設定温度を22℃に下げました。"],
+    ["cool", "weaker", "設定温度を22℃に上げました。"],
+    ["cool", "on", "室温が上がる見込みのため、冷房を22℃で入れました。"],
+  ] as const)(
+    "renders %s %s from candidate facts",
+    async (season, id, reasonJa) => {
+      const c: OptimizerContext = structuredClone(context);
+      c.season = season;
+      c.candidates[1]!.id = id;
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        completed({ ...answer, candidateId: id }),
+      );
+      const { chain, fallback } = setup();
+      expect((await chain.decide(c, signal(), fallback)).reasonJa).toBe(
+        reasonJa,
+      );
+    },
+  );
+  it("displayed OpenAI and rules reasons also ignore model free text", () => {
+    for (const provider of ["openai", "workers_ai", "rules"] as const) {
+      const event: EventsDecision = {
+        decisionId: "decision",
+        at: new Date(now).toISOString(),
+        controlRevision: 1,
+        reasonJa: answer.reasonJa,
+        provider,
+        action: "hold",
+        reasonCode: "stable",
+      };
+      expect(displayedDecisionReason(event)).toBe("現在の指示を維持します。");
+    }
+  });
+  it("a non-abortable binding is bounded by deadline", async () => {
     await expect(
       deadline(2, () => new Promise(() => {})),
     ).rejects.toBeInstanceOf(DeadlineError);
   });
 });
-it("T23 missing usage retains token reservation and stops the next AI attempt within budget", () =>
-  harness(
-    async (s, p, c, repo) => {
-      const run = vi.fn(async () => ({ response: JSON.stringify(answer) }));
-      predictiveChoice(p, c, repo);
-      Object.assign(s.env, { AI: { run } });
-      await s.tick(c.now);
-      const charged = repo.runtime().daily.reservedTokens;
-      expect(charged).toBeGreaterThan(0);
-      c.now += 11 * MINUTE;
-      repo.mutate((r) => {
-        r.lastReviewSlot = -1;
-      });
-      await s.tick(c.now);
-      expect(run).toHaveBeenCalledTimes(1);
-      expect(repo.runtime().daily.reservedTokens).toBe(charged);
-    },
-    { DAILY_TOKEN_LIMIT: "10000" },
-  ));

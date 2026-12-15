@@ -1,3 +1,4 @@
+import { migration0003 } from "./migration-0003";
 import { migration0002 } from "./migration-0002";
 import { migration0001 } from "./migration-0001";
 import type * as DTO from "../generated/contracts";
@@ -23,6 +24,7 @@ export type Runtime = {
   activeCommandId: string | null;
   commandLeaseUntil: number;
   lastCommand: DTO.CommandRecord | null;
+  lastAcceptedCommand?: DTO.CommandRecord | null;
   lastCollectedSlot: number;
   lastTickAt: string | null;
   lastSensorFetchAt: string | null;
@@ -39,7 +41,12 @@ export type Runtime = {
   lastDecisionRevision: number;
   lastNoAiSkip?: string;
   lastCandidateSuppression?: string;
-  lastTrainingDay?: number;
+  lastThermalTrainingHour?: number;
+  lastControlMetricsMinute?: number;
+  lastAiAt?: number;
+  optimizerAiPending?: boolean;
+  lastOptimizerBand?: string;
+  lastOptimizerModelStatus?: string;
   lastMetricsSlot: number;
   lastTestNotificationRequestAt: number;
   lastReviewSlot: number;
@@ -147,6 +154,17 @@ export class Repository {
           iso(clock.now()),
         );
       }
+      if (
+        !storage.sql
+          .exec("SELECT 1 FROM schema_migrations WHERE version=3")
+          .toArray().length
+      ) {
+        storage.sql.exec(migration0003);
+        storage.sql.exec(
+          "INSERT INTO schema_migrations(version,applied_at) VALUES(3,?)",
+          iso(clock.now()),
+        );
+      }
       for (const table of EXPORT_TABLES)
         storage.sql.exec(
           `CREATE INDEX IF NOT EXISTS ${table}_at ON ${table}(at,id)`,
@@ -170,13 +188,25 @@ export class Repository {
     return this.storage.transactionSync(fn);
   }
   runtime(): Runtime {
-    return JSON.parse(
+    const r = JSON.parse(
       this.storage.sql
         .exec<{ data_json: string }>(
           "SELECT data_json FROM runtime_state WHERE id=1",
         )
         .one().data_json,
     ) as Runtime;
+    // v2 persisted only the latest attempt, even on a definite failure.
+    if (r.lastCommand?.result === "api_accepted")
+      r.lastAcceptedCommand = r.lastCommand;
+    else if (r.lastAcceptedCommand === undefined && r.lastCommand) {
+      const row = this.storage.sql
+        .exec<{ data_json: string }>(
+          "SELECT data_json FROM commands WHERE status='api_accepted' ORDER BY at DESC,generation DESC LIMIT 1",
+        )
+        .toArray()[0];
+      r.lastAcceptedCommand = row ? JSON.parse(row.data_json) : null;
+    }
+    return r;
   }
   save(r: Runtime): void {
     this.storage.sql.exec(
@@ -242,7 +272,7 @@ export class Repository {
     );
   }
   put(
-    table: "weather" | "feedback" | "forecast_metrics",
+    table: "weather" | "feedback" | "forecast_metrics" | "optimizer_state",
     id: string,
     at: string,
     value: unknown,
@@ -291,22 +321,29 @@ export class Repository {
       c.commandId,
     );
   }
-  commandsSince(at: number, power: "on" | "off" = "on"): number {
+  commandsSince(at: number, power?: "on" | "off"): number {
     return this.storage.sql
       .exec<{ count: number }>(
-        "SELECT count(*) AS count FROM commands WHERE at>? AND status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(data_json,'$.desiredState.power')=?",
+        "SELECT count(*) AS count FROM commands WHERE at>? AND status IN ('api_accepted','issuing','outcome_unknown') AND (? IS NULL OR json_extract(data_json,'$.desiredState.power')=?)",
         iso(at),
-        power,
+        power ?? null,
+        power ?? null,
       )
       .one().count;
   }
-  commandLimitResumeAt(at: number, power: "on" | "off"): number | null {
-    // With a limit of two, the second newest counted command must leave the window.
+  commandLimitResumeAt(
+    at: number,
+    power?: "on" | "off",
+    limit = power ? 2 : 4,
+  ): number | null {
+    // The limit-th newest counted command must leave the rolling window.
     const row = this.storage.sql
       .exec<{ at: string }>(
-        "SELECT at FROM commands WHERE at>? AND status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(data_json,'$.desiredState.power')=? ORDER BY at DESC LIMIT 1 OFFSET 1",
+        "SELECT at FROM commands WHERE at>? AND status IN ('api_accepted','issuing','outcome_unknown') AND (? IS NULL OR json_extract(data_json,'$.desiredState.power')=?) ORDER BY at DESC LIMIT 1 OFFSET ?",
         iso(at),
-        power,
+        power ?? null,
+        power ?? null,
+        limit - 1,
       )
       .toArray()[0];
     return row ? Date.parse(row.at) + 60 * MINUTE : null;

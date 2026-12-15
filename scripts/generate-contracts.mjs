@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import fs from "node:fs";
 import YAML from "yaml";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -7,7 +8,7 @@ import { _ } from "ajv/dist/compile/codegen/index.js";
 const root = new URL("../contracts/schemas/", import.meta.url);
 const out = new URL("../workers/climate/src/generated/", import.meta.url);
 const files = fs
-  .readdirSync(root)
+  .readdirSync(root, { recursive: true })
   .filter((f) => f.endsWith(".json"))
   .sort();
 const schemas = Object.fromEntries(
@@ -18,7 +19,7 @@ const name = (s) =>
 const refType = (r) => {
   const [f, p] = r.split("#");
   return (
-    name(f.replace(".json", "")) + (p?.startsWith("/$defs/") ? p.slice(7) : "")
+    name(basename(f, ".json")) + (p?.startsWith("/$defs/") ? p.slice(7) : "")
   );
 };
 function type(d) {
@@ -49,7 +50,7 @@ let ts =
   "// Generated from contracts/schemas; run pnpm generate. Do not edit.\n";
 const refs = {};
 for (const [f, d] of Object.entries(schemas)) {
-  const prefix = name(f.replace(".json", ""));
+  const prefix = name(basename(f, ".json"));
   if (d.$defs)
     for (const [k, v] of Object.entries(d.$defs)) {
       ts += `export type ${prefix + k} = ${type(v)};\n`;

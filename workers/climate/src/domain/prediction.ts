@@ -83,49 +83,6 @@ export function predict(
     horizonMinutes: 15,
   };
 }
-export type Evaluation = {
-  nightId: string;
-  dueAt: number;
-  issuedAt: number;
-  horizonMinutes: number;
-  kind: Trend["kind"];
-  actualC: number;
-  predictionC: number;
-  baselineC: number;
-  intervened: boolean;
-  confirmedOff: boolean;
-};
-export function canPromote(
-  evaluations: Evaluation[],
-  kind: Trend["kind"] = "trend_continuation",
-): boolean {
-  // Non-overlapping temporal holdout only; never use inferred OFF as a label.
-  const eligible = evaluations
-    .filter(
-      (e) =>
-        e.kind === kind &&
-        !e.intervened &&
-        e.horizonMinutes === 30 &&
-        (e.kind !== "off_response" || e.confirmedOff),
-    )
-    .sort((a, b) => a.issuedAt - b.issuedAt);
-  const rows: Evaluation[] = [];
-  for (const e of eligible)
-    if (!rows.length || e.issuedAt >= rows.at(-1)!.dueAt) rows.push(e);
-  if (rows.length < 30 || new Set(rows.map((r) => r.nightId)).size < 3)
-    return false;
-  const errors = rows
-    .map((r) => Math.abs(r.actualC - r.predictionC))
-    .sort((a, b) => a - b);
-  const mae = errors.reduce((a, b) => a + b, 0) / rows.length,
-    baseline =
-      rows.reduce((a, r) => a + Math.abs(r.actualC - r.baselineC), 0) /
-      rows.length;
-  return (
-    mae < baseline &&
-    (errors[Math.ceil(errors.length * 0.9) - 1] ?? Infinity) <= 0.7
-  );
-}
 export function intervention(
   issuedGeneration: number,
   currentGeneration: number,

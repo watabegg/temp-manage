@@ -3,16 +3,17 @@ import type {
   SensorReading,
   SettingsValues,
   CommandRecord,
+  DesiredAcState,
+  Decision,
   Trend,
   Capability,
   Suppression,
+  HvacSeason,
 } from "./types";
+import type { Projection, Projector } from "./optimizer-types";
 import { MINUTE } from "./types";
-import { sleepWindow } from "./time";
-import {
-  decisionReasonTemplate,
-  suppressionReasonTemplate,
-} from "./decision-reason";
+import { candidateReasonTemplate } from "./decision-reason";
+
 export type CandidateInput = {
   now: number;
   allowed: boolean;
@@ -22,20 +23,107 @@ export type CandidateInput = {
   sensorUsable: boolean;
   settings: SettingsValues;
   capability: Capability;
+  /** Last accepted command, including manual commands. */
   lastCommand: CommandRecord | null;
-  commandsLastHour: number; // ON commands only.
+  lastAttempt?: CommandRecord | null;
+  /** Total sends of either power state in the preceding 60 minutes. */
+  commandsLastHour: number;
+  /** OFF sends in the preceding 60 minutes (at most two). */
   offCommandsLastHour: number;
+  /** Earliest time the total drops below four; the old ON-only name is retained. */
   onLimitResumeAt?: number | null;
   offLimitResumeAt?: number | null;
+  /** Earliest time the total drops below three (optional operations). */
+  optionalLimitResumeAt?: number | null;
   dwellMinutes: number;
   trend: Trend;
   reassertNeeded?: boolean;
+  projector: Projector;
+  isSleep: boolean;
+  sleepOptionalCommandsLastHour: number;
+  sleepOptionalResumeAt?: number | null;
+  /** Time of the last accepted power change; setting-only sends do not reset it. */
+  powerChangedAt?: number | null;
+  /** Most recent accepted ON setting in this season, even if the last command was OFF. */
+  lastSameModeSetpointC?: number | null;
 };
+
+export type RulePolicyState = {
+  season: HvacSeason;
+  band: { minC: number; maxC: number };
+  temperatureC: number | null;
+  estimatedOn: boolean;
+  trend: Trend;
+};
+
+function energyTarget(
+  season: HvacSeason,
+  band: RulePolicyState["band"],
+): number {
+  if (band.maxC - band.minC < 2) return (band.minC + band.maxC) / 2;
+  return season === "heat" ? band.minC + 1 : band.maxC - 1;
+}
+
+/** Mirror cooling into heating coordinates: low values always mean need. */
+function oriented(
+  season: HvacSeason,
+  band: RulePolicyState["band"],
+  t: number,
+) {
+  return season === "heat"
+    ? { t, min: band.minC, max: band.maxC }
+    : { t: -t, min: -band.maxC, max: -band.minC };
+}
+
+function predictive(state: RulePolicyState): boolean {
+  const { trend: tr, season, band } = state;
+  if (state.temperatureC === null) return false;
+  const { t, min } = oriented(season, band, state.temperatureC);
+  const sign = season === "heat" ? 1 : -1;
+  return (
+    tr.kind === "trend_continuation" &&
+    tr.status !== "insufficient" &&
+    tr.windowMinutes >= 20 &&
+    tr.coverage >= 0.8 &&
+    tr.sustainedMinutes >= 5 &&
+    t >= min &&
+    t <= min + 0.3 &&
+    tr.slopeCPerMinute * sign < 0 &&
+    tr.prediction15C !== null &&
+    tr.prediction15C * sign < min
+  );
+}
+
+/** Include every simulated step and its uncertainty, including reversals between checkpoints. */
+function safeForHour(p: Projection, band: RulePolicyState["band"]): boolean {
+  return (
+    (p.minutesToBandExit === null || p.minutesToBandExit > 60) &&
+    p.minC - p.uncertaintyC >= band.minC &&
+    p.maxC + p.uncertaintyC <= band.maxC
+  );
+}
+
+function needExit(
+  p: Projection,
+  state: RulePolicyState,
+  within: number,
+): boolean {
+  if (p.minutesToBandExit === null || p.minutesToBandExit > within)
+    return false;
+  // Prefer the first nominal exit so a later reversal cannot turn an excess into need.
+  for (const value of [p.t15C, p.t30C, p.t60C]) {
+    const { t, min, max } = oriented(state.season, state.band, value);
+    if (t < min) return true;
+    if (t > max) return false;
+  }
+  const { t, min } = oriented(state.season, state.band, p.t60C);
+  return t - p.uncertaintyC < min;
+}
+
 export function CandidateBuilder(i: CandidateInput): Candidate[] {
   const candidates: Candidate[] = [
-      { id: "hold", action: "hold", desired: null },
-    ],
-    s = i.sensor;
+    { id: "hold", action: "hold", desired: null, projection: null },
+  ];
   const suppress = (
     reason: Suppression["reason"],
     resumeAt: number | null = null,
@@ -46,157 +134,287 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
   if (i.paused) return suppress("paused");
   if (i.monitor) return suppress("monitor");
   if (!i.allowed) return suppress("permission");
+  const s = i.sensor;
+  const fetchedAt = s ? Date.parse(s.fetchedAt) : NaN;
   if (
     !s ||
     !i.sensorUsable ||
     s.quality === "invalid" ||
-    i.now - Date.parse(s.fetchedAt) > 5 * MINUTE ||
-    Date.parse(s.fetchedAt) > i.now
+    !Number.isFinite(fetchedAt) ||
+    i.now - fetchedAt > 5 * MINUTE ||
+    fetchedAt > i.now
   )
     return suppress("sensor_unavailable");
   if (!i.capability.verified) return suppress("capability_unverified");
-  const season = i.settings.season,
-    band =
-      i.settings.comfortBands[season][
-        sleepWindow(i.now, i.settings).active ? "sleep" : "day"
-      ];
-  const t = s.temperatureC,
-    need = season === "heat" ? t < band.minC : t > band.maxC,
-    excess = season === "heat" ? t > band.maxC : t < band.minC;
-  const tr = i.trend;
-  const predictive =
-    !need &&
-    !excess &&
-    tr.kind === "trend_continuation" &&
-    ((tr.status === "heuristic" &&
-      tr.windowMinutes >= 20 &&
-      tr.coverage >= 0.8 &&
-      tr.sustainedMinutes >= 5 &&
-      tr.prediction15C !== null &&
-      (season === "heat"
-        ? t >= band.minC &&
-          t <= band.minC + 0.3 &&
-          tr.slopeCPerMinute < 0 &&
-          tr.prediction15C < band.minC
-        : t <= band.maxC &&
-          t >= band.maxC - 0.3 &&
-          tr.slopeCPerMinute > 0 &&
-          tr.prediction15C > band.maxC)) ||
-      (tr.status === "calibrated" &&
-        tr.intervalC !== null &&
-        (season === "heat"
-          ? tr.intervalC.minC < band.minC
-          : tr.intervalC.maxC > band.maxC)));
-  const energy =
-    !need &&
-    !excess &&
-    tr.kind === "off_response" &&
-    tr.status === "calibrated" &&
-    tr.confirmedOff &&
-    tr.horizonMinutes >= 30 &&
-    tr.intervalC !== null &&
-    tr.intervalC.minC >= band.minC &&
-    tr.intervalC.maxC <= band.maxC;
-  const last = i.lastCommand,
-    age = last?.dispatchedAt ? i.now - Date.parse(last.dispatchedAt) : Infinity;
-  const action =
-    (excess && i.dwellMinutes >= 5) || (!need && !excess && energy)
-      ? "off"
-      : (need && i.dwellMinutes >= 5) || predictive
-        ? "set"
-        : null;
-  if (!action)
-    return need || excess
-      ? suppress("dwell", i.now + (5 - i.dwellMinutes) * MINUTE)
-      : candidates;
-  const power = action === "off" ? "off" : "on";
-  const interval =
-    (last && last.desiredState.power !== power ? 20 : 10) * MINUTE;
-  const reassertInterval =
-    action === "off" &&
-    last?.desiredState.power === "off" &&
-    last.result === "api_accepted"
-      ? 30 * MINUTE
-      : 0;
-  const intervalResumeAt = i.now - age + Math.max(interval, reassertInterval);
-  // Quotas are separate: accepted OFF reassertions must not consume ON capacity.
-  // If several gates apply, report the one whose release permits a new command.
-  const limitResumeAt =
-    action === "set" ? i.onLimitResumeAt : i.offLimitResumeAt;
-  if ((action === "set" ? i.commandsLastHour : i.offCommandsLastHour) >= 2)
-    return suppress(
-      action === "set" ? "on_limit" : "off_limit",
-      limitResumeAt == null ? null : Math.max(limitResumeAt, intervalResumeAt),
-    );
-  if (last?.result === "outcome_unknown" && age < 10 * MINUTE)
-    return suppress("outcome_unknown", intervalResumeAt);
-  if (age < Math.max(interval, reassertInterval))
-    return suppress(
-      reassertInterval > interval
-        ? "off_reassert_interval"
-        : "command_interval",
-      intervalResumeAt,
-    );
-  const seed = season === "heat" ? 22 : 27;
-  let setpoint =
-    last?.desiredState.power === "on" && last.desiredState.mode === season
-      ? last.desiredState.setpointC
-      : seed;
-  // Same setting reassertions are allowed. Strengthening needs an independently observed later need.
-  if (
-    i.reassertNeeded &&
-    need &&
-    last?.result === "api_accepted" &&
+
+  const season = i.settings.season;
+  const band = i.settings.comfortBands[season][i.isSleep ? "sleep" : "day"];
+  const last = i.lastCommand;
+  const accepted = last?.result === "api_accepted";
+  const on =
+    accepted &&
     last.desiredState.power === "on" &&
-    last.desiredState.mode === season
-  )
-    setpoint += season === "heat" ? 1 : -1;
-  const cap = i.capability;
-  setpoint = Math.max(
-    cap.minC,
-    Math.min(cap.maxC, Math.round(setpoint / cap.stepC) * cap.stepC),
-  );
-  if (
-    action === "set" &&
-    last?.desiredState.mode === season &&
-    last.desiredState.power === "on" &&
-    Math.abs(setpoint - last.desiredState.setpointC) > 1
-  )
-    return suppress("setpoint_limit");
-  candidates.push({
-    id: action,
-    action,
-    desired: { power, mode: season, setpointC: setpoint, fan: "auto" },
-    basis: need
-      ? "need"
-      : excess
-        ? "excess"
-        : predictive
-          ? "predictive"
-          : "energy",
+    last.desiredState.mode === season;
+  const keep = accepted
+    ? last.desiredState.power === "on" && last.desiredState.mode !== season
+      ? { ...last.desiredState, power: "off" as const, mode: season }
+      : last.desiredState
+    : null;
+  const age = last?.dispatchedAt
+    ? i.now - Date.parse(last.dispatchedAt)
+    : Infinity;
+  const attempt = i.lastAttempt ?? last;
+  const attemptAge = attempt?.dispatchedAt
+    ? i.now - Date.parse(attempt.dispatchedAt)
+    : Infinity;
+  const state: RulePolicyState = {
+    season,
+    band,
+    temperatureC: s.temperatureC,
+    estimatedOn: on,
+    trend: i.trend,
+  };
+  const { t, min, max } = oriented(season, band, s.temperatureC);
+  const need = t < min;
+  const excess = t > max;
+  const sign = season === "heat" ? 1 : -1;
+  const clamp = (n: number) =>
+    Math.max(
+      Math.max(16, i.capability.minC),
+      Math.min(Math.min(32, i.capability.maxC), Math.round(n)),
+    );
+  const currentSetpoint = on ? last.desiredState.setpointC : null;
+  const strongerBound =
+    season === "heat"
+      ? Math.min(32, i.capability.maxC, Math.floor(band.maxC + 2))
+      : Math.max(16, i.capability.minC, Math.ceil(band.minC - 2));
+  const weakerBound =
+    season === "heat"
+      ? Math.max(16, i.capability.minC, Math.ceil(band.minC - 2))
+      : Math.min(32, i.capability.maxC, Math.floor(band.maxC + 2));
+  const setting = (
+    setpointC: number,
+    power: "on" | "off" = "on",
+  ): DesiredAcState => ({
+    power,
+    mode: season,
+    setpointC: clamp(setpointC),
+    fan: "auto",
   });
+  const stronger =
+    currentSetpoint === null ? null : clamp(currentSetpoint + sign);
+  const weaker =
+    currentSetpoint === null ? null : clamp(currentSetpoint - sign);
+  const canStrengthen =
+    currentSetpoint !== null &&
+    stronger !== null &&
+    sign * stronger > sign * currentSetpoint &&
+    sign * stronger <= sign * strongerBound;
+  const canWeaken =
+    currentSetpoint !== null &&
+    weaker !== null &&
+    sign * weaker < sign * currentSetpoint &&
+    sign * weaker >= sign * weakerBound;
+  const onSetting = () =>
+    setting(
+      i.projector.setpointFor(season, energyTarget(season, band)) ??
+        i.lastSameModeSetpointC ??
+        (accepted && last.desiredState.mode === season
+          ? last.desiredState.setpointC
+          : null) ??
+        (season === "heat" ? 22 : 27),
+    );
+  const offSetting = () =>
+    setting(currentSetpoint ?? (season === "heat" ? 22 : 27), "off");
+  const project = (desired: DesiredAcState | null) =>
+    i.projector.status === "ready" ? i.projector.project(desired, keep) : null;
+  candidates[0]!.projection = project(keep);
+
+  const gate = (desired: DesiredAcState): Suppression | null => {
+    const interval =
+      attempt?.desiredState.power === "off" && desired.power === "off"
+        ? 30
+        : !attempt || attempt.desiredState.power !== desired.power
+          ? 20
+          : 15;
+    const intervalResumeAt = Number.isFinite(attemptAge)
+      ? i.now - attemptAge + interval * MINUTE
+      : null;
+    if (i.commandsLastHour >= 4)
+      return {
+        reason: "on_limit",
+        resumeAt:
+          i.onLimitResumeAt == null
+            ? null
+            : Math.max(i.onLimitResumeAt, intervalResumeAt ?? 0),
+      };
+    if (desired.power === "off" && i.offCommandsLastHour >= 2)
+      return {
+        reason: "off_limit",
+        resumeAt:
+          i.offLimitResumeAt == null
+            ? null
+            : Math.max(i.offLimitResumeAt, intervalResumeAt ?? 0),
+      };
+    if (attempt?.result === "outcome_unknown" && attemptAge < 10 * MINUTE)
+      return { reason: "outcome_unknown", resumeAt: intervalResumeAt };
+    if (attemptAge < interval * MINUTE)
+      return { reason: "command_interval", resumeAt: intervalResumeAt };
+    return null;
+  };
+  const add = (
+    id: Exclude<Candidate["id"], "hold">,
+    desired: DesiredAcState,
+    basis: NonNullable<Candidate["basis"]>,
+    projection = project(desired),
+  ) => {
+    const suppression = gate(desired);
+    if (suppression) {
+      if (candidates.length === 1) candidates[0]!.suppression = suppression;
+      return;
+    }
+    delete candidates[0]!.suppression;
+    candidates.push({
+      id,
+      action: id === "off" ? "off" : "set",
+      desired,
+      basis,
+      projection,
+    });
+  };
+
+  if (need || excess) {
+    if (i.dwellMinutes < 5)
+      return suppress("dwell", i.now + (5 - i.dwellMinutes) * MINUTE);
+    if (need) {
+      if (!on) add("on", onSetting(), "need");
+      else if (!canStrengthen) {
+        // Dwell alone can predate arrival at the bound: require 30 minutes at this setting too.
+        if (age >= 30 * MINUTE && i.dwellMinutes >= 30)
+          return suppress("no_response");
+        return suppress(
+          "command_interval",
+          i.now +
+            Math.max(0, 30 * MINUTE - age, (30 - i.dwellMinutes) * MINUTE),
+        );
+      } else if (i.reassertNeeded && age >= 10 * MINUTE) {
+        add("stronger", setting(stronger!), "need");
+      } else
+        return suppress(
+          "command_interval",
+          age < 10 * MINUTE ? i.now - age + 10 * MINUTE : null,
+        );
+    } else if (on) {
+      if (t > max + 0.5 || !canWeaken) add("off", offSetting(), "excess");
+      else add("weaker", setting(weaker!), "excess");
+    }
+    return candidates;
+  }
+
+  // Optional moves reserve the fourth hourly send for observed comfort needs.
+  if (i.commandsLastHour >= 3)
+    return suppress("on_limit", i.optionalLimitResumeAt ?? null);
+  if (i.isSleep && i.sleepOptionalCommandsLastHour >= 1)
+    return suppress("command_interval", i.sleepOptionalResumeAt ?? null);
+  if (attemptAge < 15 * MINUTE)
+    return suppress("command_interval", i.now - attemptAge + 15 * MINUTE);
+  const powerAge = i.powerChangedAt == null ? age : i.now - i.powerChangedAt;
+  const keepProjection = candidates[0]!.projection;
+  if (on) {
+    if (canWeaken) {
+      const desired = setting(weaker!);
+      const projection = project(desired);
+      const future = projection && oriented(season, band, projection.t60C);
+      if (!projection || future!.t - projection.uncertaintyC >= min)
+        add("weaker", desired, "energy", projection);
+    }
+    if (
+      canStrengthen &&
+      (keepProjection ? needExit(keepProjection, state, 45) : predictive(state))
+    )
+      add("stronger", setting(stronger!), "predictive");
+    if (powerAge >= 30 * MINUTE) {
+      const desired = offSetting();
+      const projection = project(desired);
+      if (projection && safeForHour(projection, band))
+        add("off", desired, "energy", projection);
+    }
+  } else if (
+    powerAge >= 20 * MINUTE &&
+    (keepProjection ? needExit(keepProjection, state, 30) : predictive(state))
+  ) {
+    add("on", onSetting(), "predictive");
+  }
   return candidates;
 }
+
 export const comfortRequired = (candidates: Candidate[]): boolean =>
   candidates.some((c) => c.basis === "need" || c.basis === "excess");
 export const rulesOnly = (candidates: Candidate[]): boolean =>
-  !candidates.some((c) => c.basis === "predictive" || c.basis === "energy") ||
-  comfortRequired(candidates);
-export const ruleDecision = (candidates: Candidate[]) => {
-  const selected = candidates.at(-1)!;
+  comfortRequired(candidates) || candidates.every((c) => c.id === "hold");
+
+export function rulePolicy(
+  candidates: Candidate[],
+  state: RulePolicyState,
+): Decision {
+  const hold = candidates.find((c) => c.id === "hold");
+  if (!hold) throw new Error("Candidate list must include hold");
+  let selected =
+    candidates.find((c) => c.basis === "need" || c.basis === "excess") ?? hold;
+  if (selected === hold && !hold.suppression) {
+    if (hold.projection) {
+      const safe = candidates.filter(
+        (c) => c.projection && safeForHour(c.projection, state.band),
+      );
+      const best = safe.reduce<Candidate | null>(
+        (best, c) =>
+          !best ||
+          c.projection!.relativeEnergy < best.projection!.relativeEnergy
+            ? c
+            : best,
+        null,
+      );
+      if (
+        best &&
+        (best.id === "hold" ||
+          !safeForHour(hold.projection, state.band) ||
+          hold.projection.relativeEnergy - best.projection!.relativeEnergy >=
+            0.1 - 1e-9)
+      )
+        selected = best;
+    } else if (state.temperatureC !== null) {
+      const sign = state.season === "heat" ? 1 : -1;
+      const { t } = oriented(state.season, state.band, state.temperatureC);
+      if (predictive(state)) {
+        selected =
+          candidates.find(
+            (c) => c.id === (state.estimatedOn ? "stronger" : "on"),
+          ) ?? hold;
+      } else if (
+        state.estimatedOn &&
+        t >= sign * energyTarget(state.season, state.band) + 1 &&
+        state.trend.status !== "insufficient" &&
+        state.trend.slopeCPerMinute * sign >= 0
+      ) {
+        selected = candidates.find((c) => c.id === "weaker") ?? hold;
+      }
+    }
+  }
   const reasonCode =
     selected.action === "hold"
       ? selected.suppression
-        ? ("insufficient_data" as const)
-        : ("stable" as const)
-      : selected.basis === "energy"
-        ? ("energy_opportunity" as const)
-        : ("comfort_risk" as const);
+        ? "insufficient_data"
+        : "stable"
+      : selected.basis === "excess" ||
+          selected.id === "on" ||
+          selected.id === "stronger"
+        ? "comfort_risk"
+        : "energy_opportunity";
   return {
     candidateId: selected.id,
     reasonCode,
-    reasonJa: selected.suppression
-      ? suppressionReasonTemplate(selected.suppression)
-      : decisionReasonTemplate(reasonCode, selected.action),
+    reasonJa: candidateReasonTemplate(selected),
   };
-};
+}
+
+export const ruleDecision = rulePolicy;

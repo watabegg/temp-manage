@@ -166,7 +166,11 @@ describe("persistent executor and scheduler faults", () => {
       const desiredState = { ...off, setpointC };
       expect(V.DesiredAcState(desiredState)).toBe(true);
       const ack = await s.manual(
-        { installEpoch: "epoch_test", clientCreatedAt: iso(c.now), desiredState },
+        {
+          installEpoch: "epoch_test",
+          clientCreatedAt: iso(c.now),
+          desiredState,
+        },
         "key_setpoint",
         "r",
       );
@@ -855,9 +859,9 @@ it.each(["heat", "cool"] as const)(
         });
         p.sensor.read = async () => reading(cool ? 28 : 19, c.now);
         await s.tick(c.now);
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 15; i++) {
           c.now += MINUTE;
-          if (i === 9) await s.enqueue("evaluate", { requestId: "again" });
+          if (i === 14) await s.enqueue("evaluate", { requestId: "again" });
           await s.tick(c.now);
         }
         expect(
@@ -891,74 +895,23 @@ it.each([true, false])("GAP-019 real usage available=%s", (known) =>
   }),
 );
 
-it.each(["valid", "overlap", "poor", "intervention", "two nights"])(
-  "GAP-008 30-minute temporal holdout: %s",
-  (variant) =>
-    harness(async (s, p, c, repo) => {
-      for (let i = 0; i < 60; i++) {
-        const issued =
-          BASE -
-          (6 - Math.floor(i / 10)) * 86400000 +
-          (i % 10) * (variant === "overlap" ? 5 : 35) * MINUTE;
-        const at = iso(issued),
-          due = iso(issued + 30 * MINUTE),
-          slope = (i % 2 ? 1 : -1) * 0.02;
-        const nightId =
-          variant === "two nights" ? String(i % 2) : at.slice(0, 10);
-        const f = {
-          id: "point_" + i,
-          issuedAt: at,
-          dueAt: due,
-          horizonMinutes: 30,
-          kind: "trend_continuation",
-          status: "heuristic",
-          temperatureC: 20 + slope * 30,
-          intervened: variant === "intervention" && i >= 30,
-          evaluatedAt: due,
-        };
-        repo.storage.sql.exec(
-          "INSERT INTO forecasts(id,at,due_at,data_json,input_snapshot,baseline_c,actual_c,evaluated_at) VALUES(?,?,?,?,?,?,?,?)",
-          f.id,
-          at,
-          due,
-          JSON.stringify(f),
-          JSON.stringify({ nightId, trend: { slopeCPerMinute: slope } }),
-          20,
-          variant === "poor" && i >= 30 ? 20 : 20 + slope * 20,
-          due,
-        );
-      }
-      for (let i = 25; i > 0; i--) {
-        const at = c.now - i * MINUTE;
-        repo.sensor(Math.floor(at / MINUTE), reading(19 + i * 0.02, at));
-      }
-      await s.tick(c.now);
-      const models = repo.storage.sql
-        .exec<{ data_json: string }>("SELECT data_json FROM prediction_models")
-        .toArray();
-      expect(models).toHaveLength(variant === "valid" ? 1 : 0);
-      if (variant !== "valid") return;
-      expect(V.PredictionModel(JSON.parse(models[0]!.data_json))).toBe(true);
-      const f = JSON.parse(
-        repo.storage.sql
-          .exec<{ data_json: string }>(
-            "SELECT data_json FROM forecasts ORDER BY due_at DESC LIMIT 1",
-          )
-          .one().data_json,
-      );
-      expect(f.status).toBe("calibrated");
-      expect(f.temperatureC).toBeCloseTo(18.6);
-      expect(f.intervalC).not.toBeNull();
-      expect(V.Forecast(f)).toBe(true);
-      expect(
-        repo.storage.sql
-          .exec(
-            "SELECT * FROM forecast_metrics WHERE json_extract(data_json,'$.calibrationVersion') IS NOT NULL",
-          )
-          .toArray(),
-      ).toHaveLength(1);
-    }),
-);
+it("keeps heuristic forecasts while training the thermal model at most once an hour", () =>
+  harness(async (s, p, c, repo) => {
+    predictiveChoice(p, c, repo);
+    await s.tick(c.now);
+    const first = s.optimizer("first").model;
+    expect(first.status).toBe("learning");
+    c.now += MINUTE;
+    await s.tick(c.now);
+    expect(s.optimizer("second").model.trainedAt).toBe(first.trainedAt);
+    const rows = repo.storage.sql
+      .exec<{ data_json: string }>("SELECT data_json FROM forecasts")
+      .toArray();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(
+      rows.every((row) => JSON.parse(row.data_json).status !== "calibrated"),
+    ).toBe(true);
+  }));
 
 it("GAP-009 cancelled inference cannot describe a dispatched action", () =>
   harness(async (s, p, c, repo) => {
@@ -972,7 +925,7 @@ it("GAP-009 cancelled inference cannot describe a dispatched action", () =>
           });
           return {
             response: JSON.stringify({
-              candidateId: "set",
+              candidateId: "on",
               reasonCode: "comfort_risk",
               reasonJa: "暖房を開始します。",
             }),

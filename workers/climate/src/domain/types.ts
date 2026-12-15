@@ -1,4 +1,5 @@
 import type * as DTO from "../generated/contracts";
+import type { Projection } from "./optimizer-types";
 export type {
   SensorReading,
   DesiredAcState,
@@ -46,7 +47,11 @@ export interface Notifier {
   ): Promise<"accepted" | "unregistered">;
 }
 export interface DecisionProvider {
-  decide(context: DecisionContext, signal: AbortSignal): Promise<Decision>;
+  decide(
+    context: DecisionContext,
+    signal: AbortSignal,
+    fallback: () => Decision,
+  ): Promise<Decision>;
 }
 export type Decision = {
   candidateId: string;
@@ -54,11 +59,12 @@ export type Decision = {
   reasonJa: string;
 };
 export type Candidate = {
-  id: string;
+  id: "hold" | "on" | "stronger" | "weaker" | "off";
   action: "hold" | "off" | "set";
   desired: DTO.DesiredAcState | null;
   basis?: "need" | "excess" | "predictive" | "energy";
   suppression?: Suppression;
+  projection: Projection | null;
 };
 export type Suppression = {
   reason:
@@ -73,21 +79,11 @@ export type Suppression = {
     | "off_reassert_interval"
     | "setpoint_limit"
     | "on_limit"
-    | "off_limit";
+    | "off_limit"
+    | "no_response";
   resumeAt: number | null;
 };
-export type DecisionContext = {
-  triggers: string[];
-  candidates: Candidate[];
-  temperatureC: number | null;
-  history: Array<{ at: string; temperatureC: number }>;
-  weather: DTO.Weather | null;
-  forecast: Trend;
-  permission: DTO.PresencePermission;
-  lastCommand: DTO.CommandRecord | null;
-  controlRevision: number;
-  settings: DTO.SettingsValues;
-};
+export type DecisionContext = import("./decision-context").OptimizerContext;
 export type Trend = {
   status: "insufficient" | "heuristic" | "calibrated";
   kind: "trend_continuation" | "off_response";

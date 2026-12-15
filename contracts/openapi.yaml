@@ -60,6 +60,26 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
       description: serverTimeと端末monotonic時刻を対応付けて手動intentの時計差を補正する。各nullable項目は必須キー、未観測はnull。
+  /v1/optimizer:
+    get:
+      operationId: getOptimizer
+      summary: 最適化モデルと日次指標を取得
+      tags:
+        - query
+      description: 日次指標はJSTの当日を含む直近14日、日付の降順。記録がない日は省く。推定運転時間と温度差積分は実機状態・電力量の測定値ではない。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/optimizer/optimizer.json#/$defs/Response
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/series:
     get:
       operationId: getSeries

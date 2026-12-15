@@ -1,27 +1,63 @@
 import { it, expect, vi, afterEach } from "vitest";
 import { harness, reading, predictiveChoice, sync } from "./harness";
-import { MINUTE, iso, type DecisionContext } from "../src/domain/types";
+import { MINUTE, iso, type CommandRecord } from "../src/domain/types";
 import { ProviderChain } from "../src/adapters/decision";
 import { CandidateBuilder } from "../src/domain/candidates";
 import { DEFAULT_SETTINGS } from "../src/domain/types";
 import { insufficient } from "../src/domain/prediction";
 import { createHomeApp } from "../src/http/router";
 import * as V from "../src/generated/validators";
+import { buildOptimizerContext } from "../src/domain/decision-context";
+import { rulePolicy } from "../src/domain/candidates";
 import { usableJapaneseReason } from "../src/domain/decision-reason";
 
 const hold = {
   candidateId: "hold",
   reasonCode: "stable",
   reasonJa: "温庡の渐度が幸安です",
-};
+} as const;
 afterEach(() => vi.restoreAllMocks());
 
-it("persistent daytime excess reasserts accepted OFF at most twice an hour, 30 minutes apart", () =>
+function acceptedOn(
+  repo: import("../src/home/repository").Repository,
+  now: number,
+  mode: "heat" | "cool" = "heat",
+) {
+  const command: CommandRecord = {
+    requestId: "initial",
+    commandId: "initial",
+    source: "manual",
+    result: "api_accepted",
+    messageJa: "受付",
+    desiredState: {
+      power: "on",
+      mode,
+      setpointC: mode === "heat" ? 22 : 27,
+      fan: "auto",
+    },
+    decisionId: null,
+    intentExpiresAt: null,
+    preparedAt: iso(now - 90 * MINUTE),
+    dispatchedAt: iso(now - 90 * MINUTE),
+    completedAt: iso(now - 90 * MINUTE),
+    errorCode: null,
+    controlRevision: 1,
+    commandGeneration: 1,
+  };
+  repo.insertCommand("initial", "initial", command);
+  repo.mutate((r) => {
+    r.lastCommand = command;
+    r.commandGeneration = 1;
+  });
+}
+
+it("persistent daytime excess stops an accepted ON once and leaves accepted OFF alone", () =>
   harness(
     async (s, p, c, repo) => {
       c.now = Date.parse("2026-12-15T01:00:00Z");
       sync(s, "home", 2, c.now);
       const start = c.now;
+      acceptedOn(repo, c.now);
       repo.mutate((r) => {
         r.events.temperatureSide = "high";
         r.events.temperatureSince = start - 5 * MINUTE;
@@ -36,35 +72,22 @@ it("persistent daytime excess reasserts accepted OFF at most twice an hour, 30 m
         c.now = start + minute * MINUTE;
         await s.tick(c.now);
       }
-      expect(sent).toEqual([0, 30, 60]);
-      const decisions = s
-        .events({ limit: 100 }, "off-limits")
-        .items.filter((e) => e.type === "decision")
-        .map((e) => e.data);
-      expect(
-        decisions.filter(
-          (d) => d.reasonJa === "1時間の停止上限のため待機中（11:00 再開）",
-        ),
-      ).toHaveLength(1);
-      expect(
-        decisions.some(
-          (d) => d.reasonJa === "停止の再送間隔のため待機中（10:30 再開）",
-        ),
-      ).toBe(true);
+      expect(sent).toEqual([0]);
       expect(repo.commandsSince(start - 1, "on")).toBe(0);
-      expect(repo.commandsSince(start - 1, "off")).toBe(3);
+      expect(repo.commandsSince(start - 1, "off")).toBe(1);
       expect(repo.runtime().lastCommand?.desiredState.power).toBe("off");
       expect(fetch).not.toHaveBeenCalled();
     },
     { ACTUATION_MODE: "live" },
   ));
 
-it("accepted excess OFFs leave the normal OFF-to-ON interval and ON quota available", () =>
+it("accepted excess OFF permits recovery ON after observed need and then 15-minute strengthening", () =>
   harness(
     async (s, p, c, repo) => {
       c.now = Date.parse("2026-12-15T01:00:00Z");
       sync(s, "home", 2, c.now);
       const start = c.now;
+      acceptedOn(repo, c.now);
       repo.mutate((r) => {
         r.events.temperatureSide = "high";
         r.events.temperatureSince = start - 5 * MINUTE;
@@ -83,10 +106,10 @@ it("accepted excess OFFs leave the normal OFF-to-ON interval and ON quota availa
       }
       expect(sent).toEqual([
         [0, "off"],
-        [30, "off"],
-        [50, "on"],
+        [36, "on"],
+        [51, "on"],
       ]);
-      expect(repo.runtime().lastCommand?.desiredState.setpointC).toBe(22);
+      expect(repo.runtime().lastCommand?.desiredState.setpointC).toBe(23);
     },
     { ACTUATION_MODE: "live" },
   ));
@@ -102,7 +125,7 @@ it("persistent daytime need records each suppression transition once with its re
         c.now = start + minute * MINUTE;
         await s.tick(c.now);
       }
-      expect(p.ac.send).toHaveBeenCalledTimes(2);
+      expect(p.ac.send).toHaveBeenCalledTimes(4);
       const response = await createHomeApp(s).request("/v1/events?limit=100");
       const page = await response.json();
       expect(V.EventsResponse(page)).toBe(true);
@@ -117,7 +140,9 @@ it("persistent daytime need records each suppression transition once with its re
           .map((d) => [d.at, d.reasonCode]),
       ).toEqual([
         [iso(start), "comfort_risk"],
-        [iso(start + 10 * MINUTE), "comfort_risk"],
+        [iso(start + 15 * MINUTE), "comfort_risk"],
+        [iso(start + 30 * MINUTE), "comfort_risk"],
+        [iso(start + 45 * MINUTE), "comfort_risk"],
       ]);
       const limited = decisions.filter((d) =>
         d.reasonJa.includes("1時間の操作上限"),
@@ -131,7 +156,7 @@ it("persistent daytime need records each suppression transition once with its re
       });
       expect(
         decisions.some(
-          (d) => d.reasonJa === "指示間隔のため待機中（10:10 再開）",
+          (d) => d.reasonJa === "指示間隔のため待機中（10:15 再開）",
         ),
       ).toBe(true);
       expect(
@@ -203,6 +228,7 @@ it.each([
               : "high";
           r.events.temperatureSince = c.now - 5 * MINUTE;
         });
+        if (power === "off") acceptedOn(repo, c.now, season);
         p.sensor.read = vi.fn(async () => reading(temperature, c.now));
         const run = vi.fn(async () => ({ response: JSON.stringify(hold) }));
         Object.assign(s.env, { OPENAI_API_KEY: "fixture-only", AI: { run } });
@@ -312,23 +338,41 @@ it("hold-only provider calls reserve no tokens and make no model request", () =>
       { reserve, success: vi.fn(), failure: vi.fn() },
       p.clock,
     );
-    const context = {
-      candidates: [{ id: "hold", action: "hold", desired: null }],
-    } as DecisionContext;
+    const context = buildOptimizerContext({
+      now: p.clock.now(),
+      settings: DEFAULT_SETTINGS,
+      sensor: null,
+      history: [],
+      slopeCPerMinute: null,
+      weather: null,
+      lastCommand: null,
+      commandsLastHour: 0,
+      model: null,
+      candidates: [
+        { id: "hold", action: "hold", desired: null, projection: null },
+      ],
+    });
     expect(
-      await chain.decide(context, new AbortController().signal),
+      await chain.decide(context, new AbortController().signal, () => hold),
     ).toMatchObject({ candidateId: "hold" });
     expect(reserve).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   }));
 
-it.each(["predictive", "energy"] as const)(
+it.each(["predictive"] as const)(
   "AI can still hold on optional %s choices",
   (basis) =>
     harness(async (s, p, c, repo) => {
       predictiveChoice(p, c, repo);
       const candidates = CandidateBuilder({
+        projector: {
+          status: "learning",
+          project: () => null,
+          setpointFor: () => null,
+        },
+        isSleep: true,
+        sleepOptionalCommandsLastHour: 0,
         now: c.now,
         allowed: true,
         paused: false,
@@ -340,25 +384,15 @@ it.each(["predictive", "energy"] as const)(
         commandsLastHour: 0,
         offCommandsLastHour: 0,
         dwellMinutes: 0,
-        trend:
-          basis === "predictive"
-            ? {
-                ...insufficient(),
-                status: "heuristic",
-                windowMinutes: 25,
-                coverage: 1,
-                slopeCPerMinute: -0.03,
-                sustainedMinutes: 5,
-                prediction15C: 19.7,
-              }
-            : {
-                ...insufficient(),
-                kind: "off_response",
-                status: "calibrated",
-                confirmedOff: true,
-                horizonMinutes: 30,
-                intervalC: { minC: 20, maxC: 23 },
-              },
+        trend: {
+          ...insufficient(),
+          status: "heuristic",
+          windowMinutes: 25,
+          coverage: 1,
+          slopeCPerMinute: -0.03,
+          sustainedMinutes: 5,
+          prediction15C: 19.7,
+        },
       });
       expect(candidates.at(-1)?.basis).toBe(basis);
       const run = vi.fn(async () => ({ response: JSON.stringify(hold) }));
@@ -369,8 +403,27 @@ it.each(["predictive", "energy"] as const)(
         p.clock,
       );
       const decision = await chain.decide(
-        { candidates } as DecisionContext,
+        buildOptimizerContext({
+          now: c.now,
+          settings: DEFAULT_SETTINGS,
+          sensor: reading(20.2, c.now),
+          history: [],
+          slopeCPerMinute: -0.03,
+          weather: null,
+          lastCommand: null,
+          commandsLastHour: 0,
+          model: null,
+          candidates,
+        }),
         new AbortController().signal,
+        () =>
+          rulePolicy(candidates, {
+            season: "heat",
+            band: DEFAULT_SETTINGS.comfortBands.heat.sleep,
+            temperatureC: 20.2,
+            estimatedOn: false,
+            trend: insufficient(),
+          }),
       );
       expect(decision.candidateId).toBe("hold");
       expect(run).toHaveBeenCalledTimes(1);
@@ -385,7 +438,7 @@ it.each([
   "あ\uFFFDです",
   "理由です。".repeat(40),
   "理由\nです。",
-])("OpenAI reason is bounded and minimally Japanese: %s", (reasonJa) =>
+])("OpenAI free text is replaced by a template: %s", (reasonJa) =>
   harness(async (s, p, c, repo) => {
     predictiveChoice(p, c, repo);
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -398,7 +451,7 @@ it.each([
               {
                 type: "output_text",
                 text: JSON.stringify({
-                  candidateId: "set",
+                  candidateId: "on",
                   reasonCode: "comfort_risk",
                   reasonJa,
                 }),
@@ -416,9 +469,7 @@ it.each([
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(decision.data).toMatchObject({
       provider: "openai",
-      reasonJa: reasonJa.startsWith("室温")
-        ? reasonJa
-        : "快適な温度を保つため、エアコンの設定変更を判断しました。",
+      reasonJa: "暖房を22℃で入れる判断をしました。",
     });
   }),
 );

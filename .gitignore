@@ -1,4 +1,5 @@
 /.orch/
+workers/climate/.vitest/
 node_modules/
 .cloudflare/
 .vite/

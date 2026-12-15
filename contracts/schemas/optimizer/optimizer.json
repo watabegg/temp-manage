@@ -1,0 +1,398 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "optimizer",
+  "$defs": {
+    "DailyControlMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dateLocal": {
+          "type": "string",
+          "format": "date",
+          "maxLength": 10
+        },
+        "policy": {
+          "type": "string",
+          "enum": ["ai", "rules", "mixed"]
+        },
+        "observedMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440
+        },
+        "outOfBandDegreeMinutes": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 158400
+        },
+        "maxDeviationC": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 110
+        },
+        "estimatedOnMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440
+        },
+        "setpointOutdoorDegreeHours": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2640,
+          "description": "推定ON中の |設定温度−外気温| の時間積分。電力量（kWh）ではない。"
+        },
+        "irSends": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "irSendsDuringSleep": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "manualCommands": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "aiDecisions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "aiDisagreedWithRule": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        }
+      },
+      "required": [
+        "dateLocal",
+        "policy",
+        "observedMinutes",
+        "outOfBandDegreeMinutes",
+        "maxDeviationC",
+        "estimatedOnMinutes",
+        "setpointOutdoorDegreeHours",
+        "irSends",
+        "irSendsDuringSleep",
+        "manualCommands",
+        "aiDecisions",
+        "aiDisagreedWithRule"
+      ]
+    },
+    "ThermalParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "leakPerMinute": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "gainCPerMinute": {
+          "type": "number",
+          "minimum": -110,
+          "maximum": 110
+        },
+        "heat": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kPerMinute": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "offsetC": {
+                  "type": "number",
+                  "minimum": -110,
+                  "maximum": 110
+                }
+              },
+              "required": ["kPerMinute", "offsetC"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cool": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kPerMinute": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "offsetC": {
+                  "type": "number",
+                  "minimum": -110,
+                  "maximum": 110
+                }
+              },
+              "required": ["kPerMinute", "offsetC"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["leakPerMinute", "gainCPerMinute", "heat", "cool"]
+    },
+    "ThermalMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sampleHours": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "off": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 336
+            },
+            "heat": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 336
+            },
+            "cool": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 336
+            }
+          },
+          "required": ["off", "heat", "cool"]
+        },
+        "holdoutWindows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4032
+        },
+        "mae30C": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mae60C": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p90At60C": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baselineMae60C": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "byState": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "off": {
+              "$ref": "optimizer.json#/$defs/HoldoutMetrics"
+            },
+            "heat": {
+              "$ref": "optimizer.json#/$defs/HoldoutMetrics"
+            },
+            "cool": {
+              "$ref": "optimizer.json#/$defs/HoldoutMetrics"
+            }
+          },
+          "required": ["off", "heat", "cool"]
+        }
+      },
+      "required": [
+        "sampleHours",
+        "holdoutWindows",
+        "mae30C",
+        "mae60C",
+        "p90At60C",
+        "baselineMae60C",
+        "byState"
+      ]
+    },
+    "Model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["learning", "ready"]
+        },
+        "readyModes": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["heat", "cool"]
+          }
+        },
+        "trainedAt": {
+          "anyOf": [
+            {
+              "$ref": "../common.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "$ref": "optimizer.json#/$defs/ThermalMetrics"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "optimizer.json#/$defs/ThermalParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["status", "readyModes", "trainedAt", "metrics", "params"],
+      "description": "未学習時はlearning、readyModes=[]、trainedAt/metrics/params=null。"
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "../common.json#/$defs/Id"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ai", "rules"]
+        },
+        "model": {
+          "$ref": "optimizer.json#/$defs/Model"
+        },
+        "daily": {
+          "type": "array",
+          "maxItems": 14,
+          "items": {
+            "$ref": "optimizer.json#/$defs/DailyControlMetrics"
+          }
+        }
+      },
+      "required": ["requestId", "mode", "model", "daily"]
+    },
+    "HoldoutMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "holdoutWindows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4032
+        },
+        "mae30C": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mae60C": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p90At60C": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baselineMae60C": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "holdoutWindows",
+        "mae30C",
+        "mae60C",
+        "p90At60C",
+        "baselineMae60C"
+      ]
+    }
+  }
+}

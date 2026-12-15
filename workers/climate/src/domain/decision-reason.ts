@@ -1,8 +1,10 @@
 import type { EventsDecision, CommonReasonCode } from "../generated/contracts";
-import type { Suppression } from "./types";
+import type { Candidate, Suppression } from "./types";
 import { MINUTE } from "./types";
 
 export function suppressionReasonTemplate(s: Suppression): string {
+  if (s.reason === "no_response")
+    return "エアコンの反応を確認できないため、これ以上は強めません。";
   const reasons: Record<Suppression["reason"], string> = {
     permission: "在宅確認待ち",
     paused: "一時停止中",
@@ -16,6 +18,7 @@ export function suppressionReasonTemplate(s: Suppression): string {
     setpoint_limit: "設定温度の変更幅上限のため待機中",
     on_limit: "1時間の操作上限のため待機中",
     off_limit: "1時間の停止上限のため待機中",
+    no_response: "エアコンの反応を確認できないため、これ以上は強めません。",
   };
   const conditions: Partial<Record<Suppression["reason"], string>> = {
     permission: "在宅確認後に再開",
@@ -30,6 +33,34 @@ export function suppressionReasonTemplate(s: Suppression): string {
       : new Date(s.resumeAt + 9 * 60 * MINUTE).toISOString().slice(11, 16) +
         " 再開";
   return `${reasons[s.reason]}（${release}）`;
+}
+
+/** Render only deterministic candidate facts; never render model free text. */
+export function candidateReasonTemplate(
+  candidate: Candidate,
+  gate?: EventsDecision["gate"],
+): string {
+  if (candidate.suppression)
+    return suppressionReasonTemplate(candidate.suppression);
+  const desired = candidate.desired;
+  const planned = gate && gate !== "validated";
+  if (planned && candidate.id === "off") return "停止する判断をしました。";
+  if (planned && candidate.id === "on" && desired)
+    return `${desired.mode === "heat" ? "暖房" : "冷房"}を${desired.setpointC}℃で入れる判断をしました。`;
+  if (desired && candidate.id === "on")
+    return desired.mode === "heat"
+      ? `室温が下がる見込みのため、暖房を${desired.setpointC}℃で入れました。`
+      : `室温が上がる見込みのため、冷房を${desired.setpointC}℃で入れました。`;
+  if (desired && (candidate.id === "stronger" || candidate.id === "weaker")) {
+    const up = (candidate.id === "stronger") === (desired.mode === "heat");
+    const change = `設定温度を${desired.setpointC}℃に${up ? "上げ" : "下げ"}`;
+    return planned ? `${change}る判断をしました。` : `${change}ました。`;
+  }
+  if (candidate.id === "off")
+    return candidate.basis === "energy"
+      ? "止めても快適な温度を保てる見込みのため、停止しました。"
+      : decisionReasonTemplate("comfort_risk", "off");
+  return decisionReasonTemplate("stable", "hold");
 }
 
 export const MAX_REASON_LENGTH = 120;
@@ -66,8 +97,18 @@ export function decisionReasonTemplate(
     ? "判断に必要な条件がそろわないため、現在の指示を維持します。"
     : "現在の指示を維持します。";
 }
-export function displayedDecisionReason(d: EventsDecision): string {
-  return d.provider === "workers_ai" || !usableJapaneseReason(d.reasonJa)
-    ? decisionReasonTemplate(d.reasonCode, d.action, d.gate)
-    : d.reasonJa;
+export function displayedDecisionReason(
+  d: EventsDecision,
+  candidate?: Candidate,
+): string {
+  if (
+    candidate &&
+    (!d.gate ||
+      d.gate === "validated" ||
+      d.gate === "shadow" ||
+      d.gate === "disarmed" ||
+      d.gate === "busy")
+  )
+    return candidateReasonTemplate(candidate, d.gate);
+  return decisionReasonTemplate(d.reasonCode, d.action, d.gate);
 }

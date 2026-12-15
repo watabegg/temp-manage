@@ -36,12 +36,14 @@ Changing a contract means: edit `contracts/schemas`, run `pnpm generate`, update
 - **`AC_CAPABILITY_VERIFIED` must be `"true"` in both Workers.** If either is `"false"`, every manual and automatic command is rejected (the Gateway has its own copy as a second guard).
 - **`SENSOR_LATENCY_VERIFIED` must be `"true"` in Climate.** If `"false"`, every automatic decision is a hold with 「センサー利用不可」 while manual commands still work, so the failure is easy to miss.
 - **OpenAI is skipped when its price is unknown.** `OPENAI_INPUT_MICRO_USD_PER_MILLION` / `OPENAI_OUTPUT_MICRO_USD_PER_MILLION` set to `0` means decisions silently fall back to Workers AI. Check `diagnostics.dailyAttempts.openai` in `/v1/status` after changes.
-- **Outside the comfort band, rules act; the AI does not decide.** The AI is only consulted for optional moves (predictive pre-heating/cooling, energy-saving OFF). Do not let an AI `hold` override an out-of-band need.
-- **Never show model free text to the user.** Decision reasons are rendered from `reasonCode` templates (`workers/climate/src/domain/decision-reason.ts`).
+- **Outside the comfort band, rules act; only optional in-band moves use AI.** Never let an AI `hold` override an observed need. `OPTIMIZER_MODE` defaults to `"ai"`; `"rules"` uses the deterministic policy without AI.
+- **Learning models cannot justify optional OFF.** Require a ready thermal projection whose full 60-minute path stays inside the band with uncertainty. Setpoint adjustments are always ±1 ℃.
+- **Automatic control allows at most four total sends per rolling hour.** Optional moves require fewer than three sends, reserving one for comfort recovery; optional sleep moves are limited to one per hour.
+- **Never show model free text to the user.** Decision reasons are rendered from candidate/`reasonCode` templates (`workers/climate/src/domain/decision-reason.ts`).
 - **Ajv standalone CJS interop.** The generator wraps default imports (`typeof x === "function" ? x : x.default`). Without it, validators crash only inside the workerd bundle while Node tests pass. Keep the bundle test green.
 - **IR is send-only.** The app shows the last accepted command as the AC state; do not claim the real state is known.
 - **Exact home coordinates stay on the phone.** Only the user-approved, 2-decimal weather location is sent to the server.
-- **Durable Object schema is v2.** Rollback only to builds that already understand v2 (see `docs/runbook.md`). Use explicit column lists in every `INSERT`.
+- **Durable Object schema is v3.** Only the optimizer_state table was added. Rollback to v2 builds is supported (see `docs/runbook.md`). Use explicit column lists in every `INSERT`.
 - **UI:** short labels, buttons named by what they do, no explanatory paragraphs, warnings only when the user must act. Icons come from Google Material Symbols Rounded (record the source in `android/THIRD_PARTY_ICONS.md`); do not draw icons.
 
 ## Secrets

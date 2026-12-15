@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => {
         WORKERS_AI_MODEL: bindings.text<string>(
           "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
         ),
+        OPTIMIZER_MODE: bindings.text<string>("ai"),
         ACTUATION_MODE: bindings.text<string>(stage ? "fake" : "live"),
         RELEASE_ID: bindings.text<string>("development"),
         WEATHER_LATITUDE: bindings.text<string>(""),

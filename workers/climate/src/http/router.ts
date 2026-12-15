@@ -5,6 +5,7 @@ import { ApiError, errorResponse, invalid } from "./errors";
 import { boundedJson } from "../adapters/io";
 export const routes: Record<string, string> = {
   "GET /v1/status": "getStatus",
+  "GET /v1/optimizer": "getOptimizer",
   "GET /v1/settings": "getSettings",
   "PUT /v1/settings": "updateSettings",
   "POST /v1/device/register": "registerDevice",
@@ -81,6 +82,10 @@ export function createHomeApp(home: HomeService) {
           const failure = home.repo.runtime().sensorFailure;
           if (failure) response.headers.set("X-Sensor-Failure", failure.reason);
           return response;
+        }
+        if (operation === "getOptimizer") {
+          if (Object.keys(query).length) invalid();
+          return Response.json(home.optimizer(requestId));
         }
         if (operation === "getSettings") {
           if (Object.keys(query).length) invalid();
