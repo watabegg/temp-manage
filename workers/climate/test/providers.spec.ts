@@ -135,9 +135,7 @@ describe("provider validation and fallback", () => {
     const { chain, accounting, run, fallback } = setup();
     const result = await chain.decide(context, signal(), fallback);
     expect(result.candidateId).toBe("on");
-    expect(result.reasonJa).toBe(
-      "室温が下がる見込みのため、暖房を22℃で入れました。",
-    );
+    expect(result.reasonJa).toBe("暖房を22℃で入れます。");
     expect(chain.provider).toBe("workers_ai");
     expect(chain.attempted).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -238,18 +236,18 @@ describe("provider validation and fallback", () => {
     const { chain, run, fallback, accounting } = setup();
     expect(await chain.decide(context, signal(), fallback)).toEqual({
       ...answer,
-      reasonJa: "室温が下がる見込みのため、暖房を22℃で入れました。",
+      reasonJa: "暖房を22℃で入れます。",
     });
     expect(chain.provider).toBe("openai");
     expect(accounting.success).toHaveBeenCalledWith("openai", 100, 30);
     expect(run).not.toHaveBeenCalled();
   });
   it.each([
-    ["heat", "stronger", "設定温度を22℃に上げました。"],
-    ["heat", "weaker", "設定温度を22℃に下げました。"],
-    ["cool", "stronger", "設定温度を22℃に下げました。"],
-    ["cool", "weaker", "設定温度を22℃に上げました。"],
-    ["cool", "on", "室温が上がる見込みのため、冷房を22℃で入れました。"],
+    ["heat", "stronger", "設定温度を22℃に上げます。"],
+    ["heat", "weaker", "設定温度を22℃に下げます。"],
+    ["cool", "stronger", "設定温度を22℃に下げます。"],
+    ["cool", "weaker", "設定温度を22℃に上げます。"],
+    ["cool", "on", "冷房を22℃で入れます。"],
   ] as const)(
     "renders %s %s from candidate facts",
     async (season, id, reasonJa) => {

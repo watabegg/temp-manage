@@ -1,5 +1,6 @@
 import {
   prepareSamples,
+  sanitizeStoredModel,
   THERMAL_VERSION,
   trainThermalModel,
 } from "../domain/thermal";
@@ -71,7 +72,7 @@ export function loadThermalModel(repo: Repository): ThermalModel | null {
     const model = JSON.parse(row.data_json) as ThermalModel;
     return model.version === THERMAL_VERSION &&
       Number.isFinite(Date.parse(model.trainedAt))
-      ? model
+      ? sanitizeStoredModel(model)
       : null;
   } catch {
     return null;

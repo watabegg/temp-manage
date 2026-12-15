@@ -313,7 +313,13 @@ describe("send quotas and optional gates", () => {
   });
   it.each([14.99, 15])("optional changes require 15 min (%s)", (age) => {
     expect(
-      ids(base({ sensor: reading(22), lastCommand: command(22, age) })),
+      ids(
+        base({
+          sensor: reading(22),
+          trend: trend({ slopeCPerMinute: 0 }),
+          lastCommand: command(22, age),
+        }),
+      ),
     ).toEqual(age < 15 ? ["hold"] : ["hold", "weaker"]);
   });
   it.each([2, 3])(
@@ -323,6 +329,7 @@ describe("send quotas and optional gates", () => {
         ids(
           base({
             sensor: reading(22),
+            trend: trend({ slopeCPerMinute: 0 }),
             lastCommand: command(),
             commandsLastHour,
           }),
@@ -333,6 +340,7 @@ describe("send quotas and optional gates", () => {
   it("limits optional sends during sleep to one per hour", () => {
     const i = base({
       sensor: reading(22),
+      trend: trend({ slopeCPerMinute: 0 }),
       lastCommand: command(),
       isSleep: true,
       sleepOptionalCommandsLastHour: 1,
@@ -388,6 +396,7 @@ describe("candidate projections and predictive fallbacks", () => {
     const i = base({
       sensor: reading(22),
       lastCommand: command(),
+      trend: trend({ slopeCPerMinute: 0 }),
       projector: { ...learning, project: () => projection() },
     });
     expect(ids(i)).toEqual(["hold", "weaker"]);
@@ -799,8 +808,59 @@ it("rejects a marginal OFF path even when accurate heating dominates holdout", (
   const off = projector.project({ ...keep, power: "off" }, keep)!;
   expect(off.minC).toBeCloseTo(20.014);
   expect(off.uncertaintyC).toBeCloseTo(0.872);
-  expect(projector.project(null, keep)?.uncertaintyC).toBeCloseTo(0);
+  expect(projector.project(null, keep)?.uncertaintyC).toBeCloseTo(0.2);
   expect(
     ids(base({ lastCommand, sensor: reading(21.214), projector })),
   ).not.toContain("off");
+});
+
+it("offers only observed recovery while the last acceptance is uncertain", () => {
+  const i = base({
+    lastCommand: command(),
+    uncertain: true,
+    projector: ready(),
+    sensor: reading(22),
+  });
+  expect(ids(i)).toEqual(["hold"]);
+  i.sensor = reading(19);
+  expect(ids(i)).toEqual(["hold", "on"]);
+  i.sensor = reading(24.1);
+  expect(ids(i)).toEqual(["hold", "off"]);
+});
+
+it.each([learning, ready()])(
+  "protects recovery for one hour with a $status model",
+  (projector) => {
+    const i = base({
+      lastCommand: command(24, 59),
+      sensor: reading(23),
+      trend: trend({ slopeCPerMinute: 0 }),
+      projector,
+      recoveryUntil: BASE + MINUTE,
+    });
+    expect(ids(i)).toEqual(["hold"]);
+    expect(CandidateBuilder(i)[0]!.suppression).toEqual({
+      reason: "command_interval",
+      resumeAt: BASE + MINUTE,
+    });
+    i.recoveryUntil = BASE;
+    expect(ids(i)).toContain("weaker");
+    expect(ids(i).includes("off")).toBe(projector.status === "ready");
+  },
+);
+
+it("does not offer learning-mode weakening to AI below target + 1 or on a falling trend", () => {
+  for (const [t, slope] of [
+    [21.9, 0],
+    [22, -0.01],
+  ] as const)
+    expect(
+      ids(
+        base({
+          lastCommand: command(),
+          sensor: reading(t),
+          trend: trend({ slopeCPerMinute: slope }),
+        }),
+      ),
+    ).toEqual(["hold"]);
 });

@@ -25,6 +25,8 @@ export type CandidateInput = {
   capability: Capability;
   /** Last accepted command, including manual commands. */
   lastCommand: CommandRecord | null;
+  uncertain?: boolean;
+  recoveryUntil?: number | null;
   lastAttempt?: CommandRecord | null;
   /** Total sends of either power state in the preceding 60 minutes. */
   commandsLastHour: number;
@@ -73,6 +75,18 @@ function oriented(
   return season === "heat"
     ? { t, min: band.minC, max: band.maxC }
     : { t: -t, min: -band.maxC, max: -band.minC };
+}
+
+function learningWeaker(state: RulePolicyState): boolean {
+  const { season, band, temperatureC, trend } = state;
+  const sign = season === "heat" ? 1 : -1;
+  return (
+    state.estimatedOn &&
+    temperatureC !== null &&
+    sign * (temperatureC - energyTarget(season, band)) >= 1 &&
+    trend.status !== "insufficient" &&
+    trend.slopeCPerMinute * sign >= 0
+  );
 }
 
 function predictive(state: RulePolicyState): boolean {
@@ -227,7 +241,9 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
   const offSetting = () =>
     setting(currentSetpoint ?? (season === "heat" ? 22 : 27), "off");
   const project = (desired: DesiredAcState | null) =>
-    i.projector.status === "ready" ? i.projector.project(desired, keep) : null;
+    !i.uncertain && i.projector.status === "ready"
+      ? i.projector.project(desired, keep)
+      : null;
   candidates[0]!.projection = project(keep);
 
   const gate = (desired: DesiredAcState): Suppression | null => {
@@ -268,6 +284,15 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     basis: NonNullable<Candidate["basis"]>,
     projection = project(desired),
   ) => {
+    if (
+      (id === "weaker" || (id === "off" && basis === "energy")) &&
+      i.recoveryUntil != null &&
+      i.now < i.recoveryUntil
+    ) {
+      if (candidates.length === 1)
+        suppress("command_interval", i.recoveryUntil);
+      return;
+    }
     const suppression = gate(desired);
     if (suppression) {
       if (candidates.length === 1) candidates[0]!.suppression = suppression;
@@ -287,7 +312,7 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     if (i.dwellMinutes < 5)
       return suppress("dwell", i.now + (5 - i.dwellMinutes) * MINUTE);
     if (need) {
-      if (!on) add("on", onSetting(), "need");
+      if (i.uncertain || !on) add("on", onSetting(), "need");
       else if (!canStrengthen) {
         // Dwell alone can predate arrival at the bound: require 30 minutes at this setting too.
         if (age >= 30 * MINUTE && i.dwellMinutes >= 30)
@@ -304,12 +329,15 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
           "command_interval",
           age < 10 * MINUTE ? i.now - age + 10 * MINUTE : null,
         );
-    } else if (on) {
+    } else if (i.uncertain) add("off", offSetting(), "excess");
+    else if (on) {
       if (t > max + 0.5 || !canWeaken) add("off", offSetting(), "excess");
       else add("weaker", setting(weaker!), "excess");
     }
     return candidates;
   }
+
+  if (i.uncertain) return suppress("outcome_unknown");
 
   // Optional moves reserve the fourth hourly send for observed comfort needs.
   if (i.commandsLastHour >= 3)
@@ -325,7 +353,11 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
       const desired = setting(weaker!);
       const projection = project(desired);
       const future = projection && oriented(season, band, projection.t60C);
-      if (!projection || future!.t - projection.uncertaintyC >= min)
+      if (
+        projection
+          ? future!.t - projection.uncertaintyC >= min
+          : learningWeaker(state)
+      )
         add("weaker", desired, "energy", projection);
     }
     if (
@@ -383,19 +415,12 @@ export function rulePolicy(
       )
         selected = best;
     } else if (state.temperatureC !== null) {
-      const sign = state.season === "heat" ? 1 : -1;
-      const { t } = oriented(state.season, state.band, state.temperatureC);
       if (predictive(state)) {
         selected =
           candidates.find(
             (c) => c.id === (state.estimatedOn ? "stronger" : "on"),
           ) ?? hold;
-      } else if (
-        state.estimatedOn &&
-        t >= sign * energyTarget(state.season, state.band) + 1 &&
-        state.trend.status !== "insufficient" &&
-        state.trend.slopeCPerMinute * sign >= 0
-      ) {
+      } else if (learningWeaker(state)) {
         selected = candidates.find((c) => c.id === "weaker") ?? hold;
       }
     }

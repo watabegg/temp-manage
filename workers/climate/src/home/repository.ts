@@ -24,7 +24,6 @@ export type Runtime = {
   activeCommandId: string | null;
   commandLeaseUntil: number;
   lastCommand: DTO.CommandRecord | null;
-  lastAcceptedCommand?: DTO.CommandRecord | null;
   lastCollectedSlot: number;
   lastTickAt: string | null;
   lastSensorFetchAt: string | null;
@@ -195,18 +194,17 @@ export class Repository {
         )
         .one().data_json,
     ) as Runtime;
-    // v2 persisted only the latest attempt, even on a definite failure.
-    if (r.lastCommand?.result === "api_accepted")
-      r.lastAcceptedCommand = r.lastCommand;
-    else if (r.lastAcceptedCommand === undefined && r.lastCommand) {
-      const row = this.storage.sql
-        .exec<{ data_json: string }>(
-          "SELECT data_json FROM commands WHERE status='api_accepted' ORDER BY at DESC,generation DESC LIMIT 1",
-        )
-        .toArray()[0];
-      r.lastAcceptedCommand = row ? JSON.parse(row.data_json) : null;
-    }
     return r;
+  }
+  // The latest state-affecting attempt fences every older acceptance until a new one succeeds.
+  stateCommand(acceptedOnly = false): DTO.CommandRecord | null {
+    const row = this.storage.sql
+      .exec<{ data_json: string }>(
+        "SELECT data_json FROM commands WHERE status='api_accepted' OR (?=0 AND status IN ('issuing','outcome_unknown')) ORDER BY at DESC,generation DESC LIMIT 1",
+        acceptedOnly ? 1 : 0,
+      )
+      .toArray()[0];
+    return row ? JSON.parse(row.data_json) : null;
   }
   save(r: Runtime): void {
     this.storage.sql.exec(

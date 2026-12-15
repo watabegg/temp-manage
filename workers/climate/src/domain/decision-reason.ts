@@ -48,18 +48,13 @@ export function candidateReasonTemplate(
   if (planned && candidate.id === "on" && desired)
     return `${desired.mode === "heat" ? "暖房" : "冷房"}を${desired.setpointC}℃で入れる判断をしました。`;
   if (desired && candidate.id === "on")
-    return desired.mode === "heat"
-      ? `室温が下がる見込みのため、暖房を${desired.setpointC}℃で入れました。`
-      : `室温が上がる見込みのため、冷房を${desired.setpointC}℃で入れました。`;
+    return `${desired.mode === "heat" ? "暖房" : "冷房"}を${desired.setpointC}℃で入れます。`;
   if (desired && (candidate.id === "stronger" || candidate.id === "weaker")) {
     const up = (candidate.id === "stronger") === (desired.mode === "heat");
     const change = `設定温度を${desired.setpointC}℃に${up ? "上げ" : "下げ"}`;
-    return planned ? `${change}る判断をしました。` : `${change}ました。`;
+    return planned ? `${change}る判断をしました。` : `${change}ます。`;
   }
-  if (candidate.id === "off")
-    return candidate.basis === "energy"
-      ? "止めても快適な温度を保てる見込みのため、停止しました。"
-      : decisionReasonTemplate("comfort_risk", "off");
+  if (candidate.id === "off") return "停止します。";
   return decisionReasonTemplate("stable", "hold");
 }
 

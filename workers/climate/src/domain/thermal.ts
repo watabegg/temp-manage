@@ -252,6 +252,27 @@ function drive(
   return desired.mode === "heat" ? Math.max(0, value) : Math.min(0, value);
 }
 
+function validPassive(p: ThermalParams): boolean {
+  return (
+    Number.isFinite(p.leakPerMinute) &&
+    Number.isFinite(p.gainCPerMinute) &&
+    p.leakPerMinute >= 0 &&
+    p.leakPerMinute <= 0.02 &&
+    Math.abs(p.gainCPerMinute) <= 0.05
+  );
+}
+
+function validDrive(leak: number, mode: ThermalParams["heat"]): boolean {
+  return (
+    !!mode &&
+    Number.isFinite(mode.offsetC) &&
+    mode.kPerMinute > 0 &&
+    mode.kPerMinute <= 0.2 &&
+    Math.abs(mode.offsetC) <= 5 &&
+    STEP * (leak + mode.kPerMinute) < 1
+  );
+}
+
 /** Ridge regression for passive heat transfer; one-dimensional offset search for each AC mode. */
 export function fit(samples: readonly ThermalSample[]): ThermalParams {
   const rows = pairs(cleanSamples(samples));
@@ -278,8 +299,12 @@ export function fit(samples: readonly ThermalSample[]): ThermalParams {
     covariance += dx * (rate - meanY);
     variance += dx * dx;
   }
-  params.leakPerMinute = Math.max(0, covariance / (variance + 1e-6));
-  params.gainCPerMinute = meanY - params.leakPerMinute * meanX;
+  const leakPerMinute = covariance / (variance + 1e-6);
+  const gainCPerMinute = meanY - leakPerMinute * meanX;
+  if (!validPassive({ ...params, leakPerMinute, gainCPerMinute }))
+    return params;
+  params.leakPerMinute = leakPerMinute;
+  params.gainCPerMinute = gainCPerMinute;
   for (const mode of ["heat", "cool"] as const) {
     const on = rows
       .filter((r) => r.sample.power === "on" && r.sample.mode === mode)
@@ -315,7 +340,8 @@ export function fit(samples: readonly ThermalSample[]): ThermalParams {
     for (let i = -50; i <= 50; i++) search(i / 10);
     const center = bestOffset;
     for (let i = -9; i <= 9; i++) search(center + i / 100);
-    if (bestK > 0) params[mode] = { kPerMinute: bestK, offsetC: bestOffset };
+    const active = { kPerMinute: bestK, offsetC: bestOffset };
+    if (validDrive(leakPerMinute, active)) params[mode] = active;
   }
   return params;
 }
@@ -346,6 +372,7 @@ export function simulate(
     driveIntegral += dt * Math.abs(active);
     if (!Number.isFinite(indoorC) || !Number.isFinite(driveIntegral))
       return null;
+    indoorC = Math.max(-50, Math.min(60, indoorC));
     points.push({ minutesAhead: minute + dt, temperatureC: indoorC });
   }
   return { points, driveIntegral };
@@ -353,17 +380,48 @@ export function simulate(
 
 type Errors = { e30: number[]; e60: number[]; baseline: number[] };
 type HoldoutMetrics = ThermalMetrics["byState"]["off"];
+function metric(value: number | null): number | null {
+  return value !== null && Number.isFinite(value) && value >= 0 && value <= 50
+    ? value
+    : null;
+}
+
+function sanitizeMetrics(m: HoldoutMetrics) {
+  m.mae30C = metric(m.mae30C);
+  m.mae60C = metric(m.mae60C);
+  m.p90At60C = metric(m.p90At60C);
+  m.baselineMae60C = metric(m.baselineMae60C);
+  return m;
+}
+
+// Recheck persisted models trained before coefficient and error limits were enforced.
+export function sanitizeStoredModel(model: ThermalModel): ThermalModel | null {
+  if (!validPassive(model.params)) return null;
+  sanitizeMetrics(model.metrics);
+  const states = model.metrics.byState;
+  for (const m of Object.values(states)) sanitizeMetrics(m);
+  for (const mode of ["heat", "cool"] as const) {
+    if (!validDrive(model.params.leakPerMinute, model.params[mode]))
+      model.params[mode] = null;
+  }
+  model.readyModes = model.readyModes.filter(
+    (mode) => model.params[mode] && passes(states.off) && passes(states[mode]),
+  );
+  if (!model.readyModes.length) model.status = "learning";
+  return model;
+}
+
 function metrics(errors: Errors): HoldoutMetrics {
   const mean = (values: number[]) =>
     values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
   const sorted = [...errors.e60].sort((a, b) => a - b);
-  return {
+  return sanitizeMetrics({
     holdoutWindows: sorted.length,
     mae30C: mean(errors.e30),
     mae60C: mean(errors.e60),
     p90At60C: sorted[Math.ceil(sorted.length * 0.9) - 1] ?? null,
     baselineMae60C: mean(errors.baseline),
-  };
+  });
 }
 function passes(m: HoldoutMetrics): boolean {
   return (
@@ -440,7 +498,7 @@ export function validate(
     const values = states.map((m) => m[key]).filter((v) => v !== null);
     return values.length ? Math.max(...values) : null;
   };
-  const passiveReady = passes(byState.off);
+  const passiveReady = validPassive(params) && passes(byState.off);
   return {
     metrics: {
       byState,
@@ -454,7 +512,9 @@ export function validate(
     passiveReady,
     readyModes: passiveReady
       ? (["heat", "cool"] as const).filter(
-          (mode) => params[mode] !== null && passes(byState[mode]),
+          (mode) =>
+            validDrive(params.leakPerMinute, params[mode]) &&
+            passes(byState[mode]),
         )
       : [],
   };
@@ -500,7 +560,9 @@ export function createProjector(
       if (!model || !canUse(instruction) || !canUse(keep)) return null;
       const operatingState =
         instruction?.power === "on" ? instruction.mode : "off";
-      const uncertaintyC = model.metrics.byState[operatingState].p90At60C;
+      const uncertaintyC = metric(
+        model.metrics.byState[operatingState].p90At60C,
+      );
       if (uncertaintyC === null) return null;
       const proposed = simulate(model.params, state, instruction, 120);
       const baseline = simulate(model.params, state, keep);
@@ -522,7 +584,7 @@ export function createProjector(
         t15C: proposed.points[3]!.temperatureC,
         t30C: proposed.points[6]!.temperatureC,
         t60C: proposed.points[12]!.temperatureC,
-        uncertaintyC,
+        uncertaintyC: Math.max(0.2, uncertaintyC),
         minutesToBandExit: exit?.minutesAhead ?? null,
         relativeEnergy:
           !instruction || instruction.power === "off"

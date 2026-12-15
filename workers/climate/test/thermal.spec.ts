@@ -476,3 +476,59 @@ describe("thermal simulation and projector", () => {
     expect(createOutdoorAt(outdoor, BASE + 91 * MINUTE)).toBeNull();
   });
 });
+
+it("rejects a near-perfect synthetic fit with leak 0.5 before projecting from 22 C", () => {
+  // Solve for outdoor temperature to make the observed path fit an unstable model.
+  const temp = (i: number) => 22 + Math.sin(i / 3);
+  const samples = Array.from({ length: 800 }, (_, i): ThermalSample => {
+    const on = i % 200 >= 100;
+    const indoorC = temp(i);
+    const active = on ? 0.03 * (24 - indoorC) : 0;
+    return {
+      at: BASE + i * 5 * MINUTE,
+      indoorC,
+      outdoorC: indoorC + ((temp(i + 1) - indoorC) / 5 - active - 0.003) / 0.5,
+      power: on ? "on" : "off",
+      mode: on ? "heat" : null,
+      setpointC: on ? 24 : null,
+      minutesSinceCommand: 30 + (i % 100) * 5,
+    };
+  });
+  const model = trainThermalModel(samples, BASE);
+  expect(model.status).toBe("learning");
+  expect(model.readyModes).toEqual([]);
+  expect(model.params.leakPerMinute).toBeLessThanOrEqual(0.02);
+  expect(
+    createProjector(model, state({ outdoorAt: () => 22 })).project(null, null),
+  ).toBeNull();
+});
+
+it("rejects an unstable active coefficient only for the affected mode", () => {
+  const params = { ...known, heat: { kPerMinute: 0.199, offsetC: 0 } };
+  expect(validate(params, synthetic()).readyModes).toEqual(["cool"]);
+});
+
+it("bounds every simulated step and rejects nonfinite temperatures", () => {
+  const outdoorAt = (m: number) => (m === 0 ? 1e6 : -1e6);
+  const result = simulate(known, state({ outdoorAt }), null, 10);
+  expect(result?.points.map((p) => p.temperatureC)).toEqual([22, 60, -50]);
+  expect(
+    createProjector(readyModel(), state({ outdoorAt: () => Infinity })).project(
+      null,
+      null,
+    ),
+  ).toBeNull();
+});
+
+it("drops out-of-range holdout errors even when the simulation is bounded", () => {
+  const samples = synthetic(30).map((s, i) => ({
+    ...s,
+    minutesSinceCommand: 30 + i * 5,
+    indoorC: i < 15 ? -50 : 60,
+    outdoorC: -50,
+  }));
+  const m = validate(known, samples).metrics;
+  expect(m.byState.off.holdoutWindows).toBeGreaterThan(0);
+  expect(m.byState.off.p90At60C).toBeNull();
+  expect(m.baselineMae60C).toBeNull();
+});

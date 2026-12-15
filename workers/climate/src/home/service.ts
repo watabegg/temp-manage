@@ -78,12 +78,6 @@ function denied(
 const sensorFailureMessage = "温湿度計に接続できません";
 const testMessage = "Temp Manage のテスト通知です。";
 const id = (): string => crypto.randomUUID();
-// A definite rejection cannot change the estimated state. Unknown outcomes still fence it.
-function stateCommand(r: Runtime) {
-  return r.lastCommand?.result === "failed_definite"
-    ? (r.lastAcceptedCommand ?? null)
-    : r.lastCommand;
-}
 
 export class HomeService {
   constructor(
@@ -213,7 +207,7 @@ export class HomeService {
     const r = this.fresh(),
       sensor = this.repo.latestSensor(),
       weather = r.lastWeatherAt ? this.repo.latestWeather() : null,
-      last = stateCommand(r);
+      last = this.repo.stateCommand();
     const estimated =
       last?.result === "api_accepted"
         ? last.desiredState.power === "on"
@@ -633,7 +627,6 @@ export class HomeService {
         r.activeCommandId === command.commandId
       ) {
         r.lastCommand = current;
-        if (result === "api_accepted") r.lastAcceptedCommand = current;
         r.activeCommandId = null;
         r.commandLeaseUntil = 0;
       }
@@ -707,7 +700,11 @@ export class HomeService {
   }
   private candidateInput(r: Runtime, dwellMinutes: number, trend: Trend) {
     const settings = this.repo.settings().values,
-      last = stateCommand(r),
+      effective = this.repo.stateCommand(),
+      uncertain =
+        effective?.result === "issuing" ||
+        effective?.result === "outcome_unknown",
+      last = uncertain ? this.repo.stateCommand(true) : effective,
       now = this.now();
     const band =
       settings.comfortBands[settings.season][
@@ -747,6 +744,12 @@ export class HomeService {
       band,
       capability: this.capability(),
     });
+    const recovery = this.repo.storage.sql
+      .exec<{ at: string }>(
+        "SELECT c.at FROM commands c JOIN decisions d ON d.id=json_extract(c.data_json,'$.decisionId') WHERE c.at>? AND c.status='api_accepted' AND json_extract(d.input_snapshot,'$.chosenCandidate.basis') IN ('need','predictive') AND json_extract(d.input_snapshot,'$.chosenCandidate.id') IN ('on','stronger') ORDER BY c.at DESC LIMIT 1",
+        iso(now - 60 * MINUTE),
+      )
+      .toArray()[0];
     const optional = this.repo.storage.sql
       .exec<{ at: string }>(
         "SELECT c.at FROM commands c JOIN decisions d ON d.id=json_extract(c.data_json,'$.decisionId') WHERE c.at>? AND c.status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(d.input_snapshot,'$.isSleep')=1 AND json_extract(d.input_snapshot,'$.chosenCandidate.basis') IN ('predictive','energy') ORDER BY c.at DESC",
@@ -805,6 +808,8 @@ export class HomeService {
       capability: this.capability(),
       lastCommand: last,
       lastAttempt: r.lastCommand,
+      uncertain,
+      recoveryUntil: recovery ? Date.parse(recovery.at) + 60 * MINUTE : null,
       commandsLastHour: this.repo.commandsSince(this.now() - 60 * MINUTE),
       offCommandsLastHour: this.repo.commandsSince(now - 60 * MINUTE, "off"),
       onLimitResumeAt: this.repo.commandLimitResumeAt(now - 60 * MINUTE),
@@ -965,7 +970,7 @@ export class HomeService {
         if (r.lastControlMetricsMinute === minute) return;
         const settings = this.repo.settings().values,
           sensor = this.repo.latestSensor();
-        const estimated = stateCommand(r);
+        const estimated = this.repo.stateCommand();
         recordMinute(this.repo, {
           now,
           policy: this.optimizerMode(),
@@ -1164,9 +1169,8 @@ export class HomeService {
         events.triggers.push("model_changed");
       r.lastOptimizerBand = bandKey;
       r.lastOptimizerModelStatus = modelStatus;
-      const trendCandidates = CandidateBuilder(
-        this.candidateInput(r, events.dwellMinutes, trend),
-      );
+      const input = this.candidateInput(r, events.dwellMinutes, trend);
+      const trendCandidates = CandidateBuilder(input);
       if (
         trend.status !== "insufficient" &&
         trendCandidates.some((c) => c.action === "set") &&
@@ -1219,8 +1223,7 @@ export class HomeService {
         season: values.season,
         band: evidence.band,
         side: r.events.temperatureSide,
-        sensorUsable: this.candidateInput(r, events.dwellMinutes, trend)
-          .sensorUsable,
+        sensorUsable: input.sensorUsable,
         capability: this.capability(),
         commandGeneration: r.commandGeneration,
         suppression,
@@ -1298,7 +1301,7 @@ export class HomeService {
         !!r.optimizerAiPending &&
         r.daily.decisionCycles < 100;
       const candidates = trendCandidates;
-      const estimated = stateCommand(r);
+      const estimated = input.uncertain ? null : input.lastCommand;
       const fallback = rulePolicy(candidates, {
         season: values.season,
         band: evidence.band,
@@ -1315,10 +1318,7 @@ export class HomeService {
           context = buildOptimizerContext({
             now,
             settings: values,
-            sensor: this.candidateInput(r, events.dwellMinutes, trend)
-              .sensorUsable
-              ? sensor
-              : null,
+            sensor: input.sensorUsable ? sensor : null,
             history: history.map((s) => ({
               at: s.fetchedAt,
               temperatureC: s.temperatureC,
@@ -1327,6 +1327,7 @@ export class HomeService {
               trend.status === "insufficient" ? null : trend.slopeCPerMinute,
             weather: this.freshWeather(),
             lastCommand: estimated,
+            acConfidence: input.uncertain ? "uncertain" : "likely",
             commandsLastHour: this.repo.commandsSince(now - 60 * MINUTE),
             model,
             candidates,
@@ -1739,11 +1740,11 @@ export class HomeService {
         this.now() - away.startedAt >= 60 * MINUTE &&
         this.now() - away.startedAt < 90 * MINUTE &&
         ["away", "leaving"].includes(r.presence.state.observedState) &&
-        (stateCommand(r)?.desiredState.power === "on" ||
+        (this.repo.stateCommand()?.desiredState.power === "on" ||
           this.repo.settings().values.remindWhenUnknown)
       ) {
         const message =
-          stateCommand(r)?.desiredState.power === "on"
+          this.repo.stateCommand()?.desiredState.power === "on"
             ? "エアコンを消し忘れている可能性があります。実際の運転状態は未確認です。"
             : "外出から1時間です。空調の消し忘れをご確認ください。運転状態は不明です。";
         this.insertNotification(

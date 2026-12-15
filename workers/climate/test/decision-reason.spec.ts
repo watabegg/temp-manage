@@ -10,12 +10,12 @@ import type { Candidate } from "../src/domain/types";
 import type { EventsDecision } from "../src/generated/contracts";
 
 it.each([
-  ["on", "heat", "室温が下がる見込みのため、暖房を23℃で入れました。"],
-  ["on", "cool", "室温が上がる見込みのため、冷房を23℃で入れました。"],
-  ["stronger", "heat", "設定温度を23℃に上げました。"],
-  ["stronger", "cool", "設定温度を23℃に下げました。"],
-  ["weaker", "heat", "設定温度を23℃に下げました。"],
-  ["weaker", "cool", "設定温度を23℃に上げました。"],
+  ["on", "heat", "暖房を23℃で入れます。"],
+  ["on", "cool", "冷房を23℃で入れます。"],
+  ["stronger", "heat", "設定温度を23℃に上げます。"],
+  ["stronger", "cool", "設定温度を23℃に下げます。"],
+  ["weaker", "heat", "設定温度を23℃に下げます。"],
+  ["weaker", "cool", "設定温度を23℃に上げます。"],
 ] as const)("renders %s for %s from candidate facts", (id, mode, reason) => {
   const candidate: Candidate = {
     id,
@@ -26,7 +26,7 @@ it.each([
   expect(candidateReasonTemplate(candidate)).toBe(reason);
   expect(usableJapaneseReason(reason)).toBe(true);
 });
-it("distinguishes energy-saving OFF from observed excess", () => {
+it("reports planned OFF for both energy and excess", () => {
   const c: Candidate = {
     id: "off",
     action: "off",
@@ -34,13 +34,9 @@ it("distinguishes energy-saving OFF from observed excess", () => {
     projection: null,
     basis: "energy",
   };
-  expect(candidateReasonTemplate(c)).toBe(
-    "止めても快適な温度を保てる見込みのため、停止しました。",
-  );
+  expect(candidateReasonTemplate(c)).toBe("停止します。");
   c.basis = "excess";
-  expect(candidateReasonTemplate(c)).toBe(
-    decisionReasonTemplate("comfort_risk", "off"),
-  );
+  expect(candidateReasonTemplate(c)).toBe("停止します。");
 });
 it("renders no_response without a misleading resume condition", () => {
   const suppression = { reason: "no_response" as const, resumeAt: null };

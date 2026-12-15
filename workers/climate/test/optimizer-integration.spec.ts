@@ -26,6 +26,7 @@ function seed(
   status: ThermalModel["status"] = "ready",
   start = Date.parse("2026-12-15T01:00:00Z"),
   age = 40,
+  outdoorC = 0,
 ) {
   c.now = start;
   sync(s, "home", 2, c.now);
@@ -73,12 +74,12 @@ function seed(
   const weather: Weather = {
     fetchedAt: iso(c.now),
     sourceTime: iso(c.now),
-    temperatureC: 0,
+    temperatureC: outdoorC,
     relativeHumidityPct: 50,
     source: "open_meteo_model",
     forecast: Array.from({ length: 6 }, (_, i) => ({
       at: iso(c.now + (i + 1) * 60 * MINUTE),
-      temperatureC: 0,
+      temperatureC: outdoorC,
     })),
   };
   repo.put("weather", "weather", weather.fetchedAt, weather);
@@ -154,7 +155,7 @@ describe("optimizer service integration with an injected clock", () => {
           modelStatus: "ready",
           chosenCandidateId: "weaker",
         });
-        expect(decision.data.reasonJa).toBe("設定温度を23℃に下げました。");
+        expect(decision.data.reasonJa).toBe("設定温度を23℃に下げます。");
         expect(
           s.events({}, "events").items.find((e) => e.type === "decision")?.data,
         ).toMatchObject({ reasonJa: decision.data.reasonJa });
@@ -459,17 +460,11 @@ it("keeps accepted heating after a rejected OFF and retries only after 30 minute
       expect(s.status("status").diagnostics.lastCommandResult).toBe(
         "failed_definite",
       );
-      for (const legacy of [false, true]) {
-        if (legacy)
-          repo.mutate((r) => {
-            delete r.lastAcceptedCommand;
-          });
-        expect(s.status("status").acKnowledge).toMatchObject({
-          lastCommand: { power: "on", setpointC: 24 },
-          estimatedPower: "likely_on",
-          lastCommandResult: "api_accepted",
-        });
-      }
+      expect(s.status("status").acKnowledge).toMatchObject({
+        lastCommand: { power: "on", setpointC: 24 },
+        estimatedPower: "likely_on",
+        lastCommandResult: "api_accepted",
+      });
       for (let m = 1; m <= 40; m++) {
         c.now = start + m * MINUTE;
         await s.tick(c.now);
@@ -525,3 +520,177 @@ it.each(["shadow", "disarmed"] as const)(
       { ACTUATION_MODE: "live" },
     ),
 );
+
+it.each(["outcome_unknown", "issuing", "api_accepted"] as const)(
+  "reconstructs %s ON after a rejected OFF despite the old v3 OFF cache",
+  (result) =>
+    harness(
+      async (s, p, c, repo) => {
+        seed(s, p, c, repo, "learning", undefined, 120);
+        const old = addCommand(repo, c.now - 100 * MINUTE, "old-off", "off");
+        const on = addCommand(repo, c.now - 70 * MINUTE, "v2-on", "on");
+        on.result = result;
+        repo.updateCommand(on);
+        const failed = addCommand(repo, c.now - 31 * MINUTE, "v2-off", "off");
+        failed.result = "failed_definite";
+        repo.updateCommand(failed);
+        repo.mutate((r) => {
+          Object.assign(r, { lastAcceptedCommand: old });
+          r.lastCommand = failed;
+          r.events.temperatureSide = "high";
+          r.events.temperatureSince = c.now - 6 * MINUTE;
+        });
+        expect(s.status("status").acKnowledge.estimatedPower).toBe(
+          result === "api_accepted" ? "likely_on" : "unknown",
+        );
+        p.sensor.read = vi.fn(async () => reading(25, c.now));
+        await s.tick(c.now);
+        expect(p.ac.send).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({ power: "off" }),
+          expect.any(AbortSignal),
+        );
+        expect(s.status("status").acKnowledge.estimatedPower).toBe(
+          "likely_off",
+        );
+      },
+      { ACTUATION_MODE: "live" },
+    ),
+);
+
+it("records the intent even when the automatic command is rejected", () =>
+  harness(
+    async (s, p, c, repo) => {
+      p.ac.send = vi.fn(async () => "failed_definite" as const);
+      await s.tick(c.now);
+      expect(s.status("status").diagnostics.lastCommandResult).toBe(
+        "failed_definite",
+      );
+      expect(decisions(repo)[0]?.data).toMatchObject({
+        gate: "validated",
+        reasonJa: "暖房を22℃で入れます。",
+      });
+    },
+    { ACTUATION_MODE: "live" },
+  ));
+
+it(
+  "avoids oscillation during six hours of heating with a weaker-first AI",
+  () =>
+    harness(
+      async (s, p, c, repo) => {
+        seed(s, p, c, repo, "learning", undefined, 90, 5);
+        const start = c.now;
+        let t = 23,
+          setpoint = 24,
+          below = 0;
+        const sends: number[] = [];
+        const run = vi.fn(
+          async (
+            _model: string,
+            input: { messages: { content: string }[] },
+          ) => {
+            const context = JSON.parse(input.messages[1]!.content);
+            return answer(
+              context.candidates.some((v: { id: string }) => v.id === "weaker")
+                ? "weaker"
+                : "hold",
+            );
+          },
+        );
+        Object.assign(s.env, { AI: { run } });
+        p.sensor.read = vi.fn(async () =>
+          reading(Math.round(t * 10) / 10, c.now),
+        );
+        p.ac.send = vi.fn(async (_id, desired) => {
+          expect(desired.power).toBe("on");
+          setpoint = desired.setpointC;
+          sends.push(setpoint);
+          return "api_accepted" as const;
+        });
+        for (let m = 0; m < 360; m++) {
+          c.now = start + m * MINUTE;
+          if (m && m % 5 === 0) sync(s, "home", 2 + m, c.now);
+          await s.tick(c.now);
+          t += 0.1 * Math.max(setpoint - t, 0) + 0.003 * (5 - t);
+          if (t < 20) below++;
+        }
+        expect(run).toHaveBeenCalled();
+        expect(sends).toEqual([23, 22]);
+        expect(sends.length).toBeLessThanOrEqual(6);
+        expect(below).toBeLessThanOrEqual(15);
+      },
+      { ACTUATION_MODE: "live", OPTIMIZER_MODE: "ai" },
+    ),
+  20000,
+);
+
+it("keeps the optimizer contract valid after a degenerate SQL fit and on reading old oversized errors", () =>
+  harness((s, _p, c, repo) => {
+    const now = Math.floor(c.now / (5 * MINUTE)) * 5 * MINUTE;
+    const start = now - 600 * MINUTE;
+    addCommand(repo, start - 60 * MINUTE, "off", "off");
+    for (let i = 0; i < 120; i++) {
+      const at = start + i * 5 * MINUTE;
+      const t = i % 2 ? 23 : 22;
+      // Small outdoor differences imply leak ~1, then the holdout departs from that relation.
+      const outdoor = i < 90 ? t + (i % 2 ? -0.2 : 0.2) : 5;
+      for (let j = 0; j < 5; j++) {
+        const time = at + j * MINUTE;
+        repo.sensor(time / MINUTE, reading(t, time));
+      }
+      const weather: Weather = {
+        fetchedAt: iso(at),
+        sourceTime: iso(at),
+        temperatureC: outdoor,
+        relativeHumidityPct: 50,
+        source: "open_meteo_model",
+        forecast: [{ at: iso(at + 60 * MINUTE), temperatureC: outdoor }],
+      };
+      repo.put("weather", String(at), iso(at), weather);
+    }
+    const model = thermalStore.updateThermalModel(repo, now);
+    expect(model.status).toBe("learning");
+    expect(model.metrics.holdoutWindows).toBeGreaterThan(0);
+    expect(thermalStore.loadThermalModel(repo)).toEqual(model);
+    expect(V.OptimizerResponse(s.optimizer("request_test"))).toBe(true);
+    model.metrics.p90At60C = model.metrics.byState.off.p90At60C = 31_800_000;
+    repo.storage.sql.exec(
+      "UPDATE optimizer_state SET data_json=? WHERE id=?",
+      JSON.stringify(model),
+      model.version,
+    );
+    const response = s.optimizer("request_test");
+    expect(response.model.metrics?.p90At60C).toBeNull();
+    expect(response.model.metrics?.byState.off.p90At60C).toBeNull();
+    expect(V.OptimizerResponse(response)).toBe(true);
+  }));
+
+it("uses the accepted recovery decision timestamp to defer weakening", () =>
+  harness(
+    async (s, p, c, repo) => {
+      seed(s, p, c, repo, "learning", undefined, 90);
+      const start = c.now;
+      p.sensor.read = vi.fn(async () =>
+        reading(c.now - start < 7 * MINUTE ? 19 : 23, c.now),
+      );
+      for (let m = 0; m <= 45; m++) {
+        c.now = start + m * MINUTE;
+        if (m % 5 === 0) sync(s, "home", 3 + m, c.now);
+        await s.tick(c.now);
+      }
+      const history = decisions(repo);
+      const recovery = history.find(
+        (d) => d.input.chosenCandidate?.basis === "need",
+      );
+      expect(recovery?.input.chosenCandidate.id).toBe("stronger");
+      expect(p.ac.send).toHaveBeenCalledTimes(1);
+      expect(
+        history.map((d) => d.input.chosenCandidate?.suppression),
+      ).toContainEqual({
+        reason: "command_interval",
+        resumeAt: Date.parse(recovery!.data.at) + 60 * MINUTE,
+      });
+    },
+    { ACTUATION_MODE: "live", OPTIMIZER_MODE: "rules" },
+  ));
