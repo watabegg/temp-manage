@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
       workersDev: true,
       previewUrls: false,
       exports: { Home: exports.durableObject({ storage: "sqlite" }) },
-      triggers: [triggers.scheduled({ schedule: "* * * * *" })],
+      triggers: stage ? [] : [triggers.scheduled({ schedule: "* * * * *" })],
       observability: { enabled: true, traces: { enabled: true } },
       env: {
         HOME: bindings.durableObject({ worker: name, exportName: "Home" }),

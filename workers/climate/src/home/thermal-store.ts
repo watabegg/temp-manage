@@ -1,5 +1,6 @@
 import {
   prepareSamples,
+  learnSteadyOffsets,
   sanitizeStoredModel,
   THERMAL_VERSION,
   trainThermalModel,
@@ -87,6 +88,35 @@ export function updateThermalModel(
   const existing = loadThermalModel(repo);
   if (existing && now - Date.parse(existing.trainedAt) < HOUR) return existing;
   const model = trainThermalModel(loadThermalSamples(repo, now), now);
+  const measurements = repo.storage.sql
+    .exec<JsonRow>(
+      "SELECT data_json FROM measurements WHERE at>=? AND at<=? ORDER BY at",
+      iso(now - DAY),
+      iso(now),
+    )
+    .toArray()
+    .map((row) => JSON.parse(row.data_json) as SensorReading);
+  const commands = repo.storage.sql
+    .exec<JsonRow>(
+      "SELECT data_json FROM commands WHERE at>=? AND at<=? AND status IN ('api_accepted','outcome_unknown','issuing') ORDER BY at,generation",
+      iso(now - DAY - HOUR),
+      iso(now),
+    )
+    .toArray()
+    .map((row) => JSON.parse(row.data_json) as CommandRecord);
+  const prior = repo.storage.sql
+    .exec<JsonRow>(
+      "SELECT data_json FROM commands WHERE at<? AND status IN ('api_accepted','outcome_unknown','issuing') ORDER BY at DESC,generation DESC LIMIT 1",
+      iso(now - DAY - HOUR),
+    )
+    .toArray()[0];
+  if (prior) commands.unshift(JSON.parse(prior.data_json) as CommandRecord);
+  model.steadyOffsetsC = learnSteadyOffsets(
+    measurements,
+    commands,
+    now,
+    existing?.steadyOffsetsC,
+  );
   repo.storage.sql.exec(
     "INSERT OR REPLACE INTO optimizer_state(id,at,data_json) VALUES(?,?,?)",
     THERMAL_VERSION,

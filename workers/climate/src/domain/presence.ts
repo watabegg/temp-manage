@@ -83,14 +83,26 @@ export function grantSleep(
     !settings.sleep.allowPresenceExtension ||
     !w.active ||
     !evidence ||
-    p.state.observedState !== "home" ||
+    evidence.presence !== "home" ||
+    !evidence.permissionsHealthy ||
+    (p.state.observedState !== "home" &&
+      !(
+        p.state.observedState === "unknown" &&
+        p.normalUntil > 0 &&
+        p.normalUntil <= now
+      )) ||
     !p.lastSnapshotHealthy ||
-    p.lastSnapshotPending !== 0 ||
-    p.normalUntil <= now
+    p.lastSnapshotPending !== 0
   )
     return false;
   const effective = Date.parse(evidence.receivedAt) - evidence.observationAgeMs;
-  if (now - effective > 30 * MINUTE || effective <= p.revokedAt || !p.episode)
+  if (
+    w.start - effective > 4 * 60 * MINUTE ||
+    effective > now ||
+    effective <= p.revokedAt ||
+    !p.episode ||
+    p.away
+  )
     return false;
   const key = w.nightId + ":" + p.episode;
   if (p.sleepLease?.key === key) return false;
@@ -99,6 +111,7 @@ export function grantSleep(
       ? p.sleepGrant.expiresAt
       : Math.min(w.leaseEnd, now + 12 * 60 * MINUTE);
   if (expiresAt <= now) return false;
+  p.state.observedState = "home";
   p.sleepGrant = { key, expiresAt };
   p.sleepLease = { key, expiresAt, evidenceId: evidence.eventId };
   return true;
@@ -123,11 +136,21 @@ export function applySnapshot(
         ].map((e) => e.eventId),
       ).size,
   );
-  if (!input.snapshot.permissionsHealthy) {
+  const e = input.snapshot.observation;
+  // A higher sequence invalidates HOME even if its reported age suggests otherwise.
+  const newerRevocation =
+    e &&
+    e.installEpoch === p.epoch &&
+    input.history.some(
+      (prior) =>
+        prior.installEpoch === p.epoch &&
+        prior.sequence > Math.max(e.sequence, p.sequence) &&
+        (prior.presence !== "home" || !prior.permissionsHealthy),
+    );
+  if (!input.snapshot.permissionsHealthy || newerRevocation) {
     p.state.observedState = "unknown";
     revoke(p, now);
   }
-  const e = input.snapshot.observation;
   if (!e || e.installEpoch !== p.epoch || e.sequence <= p.sequence) return null;
   // An offline batch can contain a newer EXIT behind a delayed HOME snapshot.
   // Compare ages at the same receipt time, without replaying historical states.
@@ -165,11 +188,16 @@ export function applySnapshot(
       basis:
         e.observationAgeMs <= 10 * MINUTE ? "observation_age" : "received_at",
     };
-  } else if (effective > p.revokedAt && e.observationAgeMs < 120 * MINUTE) {
+  } else if (effective > p.revokedAt) {
     p.episode ??= e.eventId;
     p.away = null;
-    p.state.observedState = "home";
     p.normalUntil = effective + 120 * MINUTE;
+    // Preserve expiry as distinct from an explicit revocation, including a delayed
+    // HOME snapshot that can still qualify at the beginning of the sleep window.
+    p.state.observedState =
+      p.normalUntil > now || (p.sleepLease?.expiresAt ?? 0) > now
+        ? "home"
+        : "unknown";
   } else {
     p.state.observedState = "unknown";
     p.normalUntil = 0;

@@ -22,6 +22,7 @@ function acceptedOn(
   repo: import("../src/home/repository").Repository,
   now: number,
   mode: "heat" | "cool" = "heat",
+  setpointC = mode === "heat" ? 22 : 27,
 ) {
   const command: CommandRecord = {
     requestId: "initial",
@@ -32,7 +33,7 @@ function acceptedOn(
     desiredState: {
       power: "on",
       mode,
-      setpointC: mode === "heat" ? 22 : 27,
+      setpointC,
       fan: "auto",
     },
     decisionId: null,
@@ -57,7 +58,7 @@ it("persistent daytime excess stops an accepted ON once and leaves accepted OFF 
       c.now = Date.parse("2026-12-15T01:00:00Z");
       sync(s, "home", 2, c.now);
       const start = c.now;
-      acceptedOn(repo, c.now);
+      acceptedOn(repo, c.now, "heat", 20);
       repo.mutate((r) => {
         r.events.temperatureSide = "high";
         r.events.temperatureSince = start - 5 * MINUTE;
@@ -81,13 +82,13 @@ it("persistent daytime excess stops an accepted ON once and leaves accepted OFF 
     { ACTUATION_MODE: "live" },
   ));
 
-it("accepted excess OFF permits recovery ON after observed need and then 15-minute strengthening", () =>
+it("accepted excess OFF permits recovery ON after observed need and then 20-minute strengthening", () =>
   harness(
     async (s, p, c, repo) => {
       c.now = Date.parse("2026-12-15T01:00:00Z");
       sync(s, "home", 2, c.now);
       const start = c.now;
-      acceptedOn(repo, c.now);
+      acceptedOn(repo, c.now, "heat", 20);
       repo.mutate((r) => {
         r.events.temperatureSide = "high";
         r.events.temperatureSince = start - 5 * MINUTE;
@@ -100,28 +101,28 @@ it("accepted excess OFF permits recovery ON after observed need and then 15-minu
         sent.push([(c.now - start) / MINUTE, desired.power]);
         return "api_accepted" as const;
       });
-      for (let minute = 0; minute < 56; minute++) {
+      for (let minute = 0; minute < 61; minute++) {
         c.now = start + minute * MINUTE;
         await s.tick(c.now);
       }
       expect(sent).toEqual([
         [0, "off"],
         [36, "on"],
-        [51, "on"],
+        [56, "on"],
       ]);
       expect(repo.runtime().lastCommand?.desiredState.setpointC).toBe(23);
     },
     { ACTUATION_MODE: "live" },
   ));
 
-it("persistent daytime need records each suppression transition once with its release time", () =>
+it("persistent daytime need records interval and no-response transitions once with release time", () =>
   harness(
     async (s, p, c, repo) => {
       c.now = Date.parse("2026-12-15T01:00:00Z");
       sync(s, "home", 2, c.now);
       const start = c.now;
       p.sensor.read = vi.fn(async () => reading(17.4, c.now));
-      for (let minute = 0; minute < 60; minute++) {
+      for (let minute = 0; minute < 100; minute++) {
         c.now = start + minute * MINUTE;
         await s.tick(c.now);
       }
@@ -140,23 +141,23 @@ it("persistent daytime need records each suppression transition once with its re
           .map((d) => [d.at, d.reasonCode]),
       ).toEqual([
         [iso(start), "comfort_risk"],
-        [iso(start + 15 * MINUTE), "comfort_risk"],
-        [iso(start + 30 * MINUTE), "comfort_risk"],
-        [iso(start + 45 * MINUTE), "comfort_risk"],
+        [iso(start + 20 * MINUTE), "comfort_risk"],
+        [iso(start + 40 * MINUTE), "comfort_risk"],
+        [iso(start + 60 * MINUTE), "comfort_risk"],
       ]);
       const limited = decisions.filter((d) =>
-        d.reasonJa.includes("1時間の操作上限"),
+        d.reasonJa.includes("これ以上は強めません"),
       );
       expect(limited).toHaveLength(1);
       expect(limited[0]).toMatchObject({
         action: "hold",
         reasonCode: "insufficient_data",
         gate: "validated",
-        reasonJa: "1時間の操作上限のため待機中（11:00 再開）",
+        reasonJa: "エアコンの反応を確認できないため、これ以上は強めません。",
       });
       expect(
         decisions.some(
-          (d) => d.reasonJa === "指示間隔のため待機中（10:15 再開）",
+          (d) => d.reasonJa === "指示間隔のため待機中（10:20 再開）",
         ),
       ).toBe(true);
       expect(
@@ -213,7 +214,7 @@ it.each([
   ["cool", 30, "on"],
   ["cool", 24, "off"],
 ] as const)(
-  "observed %s discomfort at %s executes %s without consulting AI hold",
+  "observed %s discomfort at %s (%s scenario) adjusts settings without consulting AI hold",
   (season, temperature, power) =>
     harness(
       async (s, p, c, repo) => {
@@ -237,8 +238,16 @@ it.each([
         expect(fetch).not.toHaveBeenCalled();
         expect(p.ac.send).toHaveBeenCalledTimes(1);
         expect(repo.runtime().lastCommand?.desiredState).toMatchObject({
-          power,
+          power: "on",
           mode: season,
+          setpointC:
+            season === "heat"
+              ? power === "on"
+                ? 22
+                : 21
+              : power === "on"
+                ? 26
+                : 28,
         });
         expect(repo.runtime().daily).toMatchObject({
           decisionCycles: 0,
@@ -251,7 +260,7 @@ it.each([
           data: expect.objectContaining({
             provider: "rules",
             reasonCode: "comfort_risk",
-            action: power === "on" ? "set" : "off",
+            action: "set",
           }),
         });
       },
@@ -382,7 +391,6 @@ it.each(["predictive"] as const)(
         capability: { verified: true, minC: 16, maxC: 32, stepC: 1 },
         lastCommand: null,
         commandsLastHour: 0,
-        offCommandsLastHour: 0,
         dwellMinutes: 0,
         trend: {
           ...insufficient(),

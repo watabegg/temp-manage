@@ -6,15 +6,16 @@ import type {
   Weather,
 } from "../generated/contracts";
 import type { Projection, ThermalModel } from "./optimizer-types";
+import { energyTarget } from "./candidates";
 import { sleepWindow } from "./time";
 import { MINUTE } from "./types";
 
 // Structural boundary: the candidate lane owns its concrete Candidate type.
 export type OptimizerCandidate = {
-  id: "hold" | "on" | "stronger" | "weaker" | "off";
+  id: "hold" | "on" | "steady" | "stronger" | "weaker" | "off";
   action: "hold" | "set" | "off";
   desired: DesiredAcState | null;
-  basis?: "need" | "excess" | "predictive" | "energy";
+  basis?: "need" | "excess" | "band" | "predictive" | "energy";
   suppression?: { reason: string; resumeAt: number | null };
   projection: Projection | null;
 };
@@ -62,8 +63,11 @@ export type OptimizerContext = {
     action: OptimizerCandidate["action"];
     setpointC: number | null;
     basis: NonNullable<OptimizerCandidate["basis"]> | null;
+    expectedSteadyC: number | null;
     projection: Projection | null;
   }>;
+  targetC: number;
+  steadyOffsetC: number;
   objective: string;
 };
 
@@ -79,7 +83,8 @@ export type OptimizerContextInput = {
   /** Can be uncertain even with an accepted command, e.g. after an unknown outcome. */
   acConfidence?: OptimizerContext["ac"]["confidence"];
   commandsLastHour: number;
-  model: Pick<ThermalModel, "status" | "metrics"> | null;
+  model: Pick<ThermalModel, "status" | "metrics" | "steadyOffsetsC"> | null;
+  steadyOffsetC?: number;
   candidates: readonly OptimizerCandidate[];
 };
 
@@ -156,6 +161,14 @@ export function buildOptimizerContext(
   const desired = accepted ? last.desiredState : null;
   const commandAt = last?.dispatchedAt ? Date.parse(last.dispatchedAt) : NaN;
   const sends = Math.max(0, Math.floor(input.commandsLastHour));
+  const offsetC =
+    input.steadyOffsetC ??
+    input.model?.steadyOffsetsC?.[settings.season] ??
+    (settings.season === "heat" ? 1 : -1);
+  const steadyTemperature = (state: DesiredAcState | null): number | null =>
+    state?.power === "on" && state.mode === settings.season
+      ? state.setpointC - offsetC
+      : null;
   const context: OptimizerContext = {
     now: jst(now),
     season: settings.season,
@@ -207,6 +220,9 @@ export function buildOptimizerContext(
       action: c.action,
       setpointC: c.desired?.power === "on" ? c.desired.setpointC : null,
       basis: c.basis ?? null,
+      expectedSteadyC: steadyTemperature(
+        c.desired ?? (c.action === "hold" ? desired : null),
+      ),
       projection:
         c.projection === null
           ? null
@@ -221,6 +237,8 @@ export function buildOptimizerContext(
               relativeEnergy: c.projection.relativeEnergy,
             },
     })),
+    targetC: energyTarget(settings.season, band),
+    steadyOffsetC: offsetC,
     objective: OPTIMIZER_OBJECTIVE,
   };
   // Never truncate candidates or projections: choose rules if the complete snapshot is too large.

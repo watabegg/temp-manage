@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { harness, reading, sync } from "./harness";
+import { harness, markCurrentBand, reading, sync } from "./harness";
 import { iso, MINUTE } from "../src/domain/types";
 import type { CommandRecord, Weather } from "../src/generated/contracts";
 import type { ThermalModel } from "../src/domain/optimizer-types";
@@ -25,11 +25,13 @@ function seed(
   repo: Repository,
   status: ThermalModel["status"] = "ready",
   start = Date.parse("2026-12-15T01:00:00Z"),
-  age = 40,
+  age = 180,
   outdoorC = 0,
+  historyC = 22,
 ) {
   c.now = start;
   sync(s, "home", 2, c.now);
+  markCurrentBand(repo, c.now);
   const holdout = {
     holdoutWindows: 20,
     mae30C: 0.1,
@@ -87,7 +89,7 @@ function seed(
   p.sensor.read = vi.fn(async () => reading(22, c.now));
   for (let i = 25; i > 0; i--) {
     const at = c.now - i * MINUTE;
-    repo.sensor(Math.floor(at / MINUTE), reading(22, at));
+    repo.sensor(Math.floor(at / MINUTE), reading(historyC, at));
   }
   const command = addCommand(repo, c.now - age * MINUTE, "initial", "on");
   repo.mutate((r) => {
@@ -317,19 +319,19 @@ describe("optimizer service integration with an injected clock", () => {
       },
       { ACTUATION_MODE: "live" },
     ));
-  it("limits AI requests to one per twenty minutes and retains pending review triggers", () =>
+  it("limits AI requests to one per sixty minutes and retains pending review triggers", () =>
     harness(async (s, p, c, repo) => {
       seed(s, p, c, repo);
       const run = vi.fn(async () => answer("hold"));
       Object.assign(s.env, { AI: { run } });
       await s.tick(c.now);
-      for (const minutes of [10, 19, 20]) {
+      for (let minutes = 1; minutes <= 60; minutes++) {
         c.now = Date.parse("2026-12-15T01:00:00Z") + minutes * MINUTE;
         repo.mutate((r) => {
           r.lastReviewSlot = -1;
         });
         await s.tick(c.now);
-        expect(run).toHaveBeenCalledTimes(minutes === 20 ? 2 : 1);
+        expect(run).toHaveBeenCalledTimes(minutes === 60 ? 2 : 1);
       }
     }));
   it("falls back to rules when the complete optimizer context is too large", () =>
@@ -354,9 +356,11 @@ describe("optimizer service integration with an injected clock", () => {
     harness(
       async (s, p, c, repo) => {
         seed(s, p, c, repo);
+        const settings = repo.settings().values;
+        settings.comfortBands.heat.sleep = settings.comfortBands.heat.day;
         repo.updateSettings(
           {
-            ...repo.settings().values,
+            ...settings,
             sleep: {
               start: "10:00",
               end: "18:00",
@@ -365,6 +369,7 @@ describe("optimizer service integration with an injected clock", () => {
           },
           2,
         );
+        markCurrentBand(repo, c.now);
         const run = vi.fn(async () => answer());
         Object.assign(s.env, { AI: { run } });
         await s.tick(c.now);
@@ -394,6 +399,8 @@ describe("optimizer service integration with an injected clock", () => {
           "setpoint-only",
           "on",
         );
+        latest.source = "automatic";
+        repo.updateCommand(latest);
         repo.mutate((r) => {
           r.lastCommand = latest;
         });
@@ -411,10 +418,10 @@ describe("optimizer service integration with an injected clock", () => {
     ));
 });
 
-it("strengthens a 90-minute-old heating command and stops at the cap after 30 minutes", () =>
+it("strengthens only after a 15-minute nonwarming window and stops at band max +1", () =>
   harness(
     async (s, p, c, repo) => {
-      seed(s, p, c, repo, "learning", undefined, 90);
+      seed(s, p, c, repo, "learning", undefined, 90, 0, 19);
       p.sensor.read = vi.fn(async () => reading(19, c.now));
       const start = c.now;
       const sends: [number, number][] = [];
@@ -422,19 +429,34 @@ it("strengthens a 90-minute-old heating command and stops at the cap after 30 mi
         sends.push([(c.now - start) / MINUTE, desired.setpointC]);
         return "api_accepted" as const;
       });
-      for (let m = 0; m <= 55; m++) {
+      for (let m = 0; m <= 76; m++) {
         c.now = start + m * MINUTE;
         await s.tick(c.now);
       }
       expect(sends).toEqual([
-        [6, 25],
-        [21, 26],
+        [5, 25],
+        [65, 25],
       ]);
+      const atBound = decisions(repo).filter(
+        (d) => Date.parse(d.data.at) >= start + 35 * MINUTE,
+      );
+      expect(atBound.some((d) => d.input.chosenCandidate?.id === "on")).toBe(
+        true,
+      );
       expect(
-        decisions(repo).some(
-          (d) => d.input.chosenCandidate?.suppression?.reason === "no_response",
-        ),
+        atBound.some((d) => Date.parse(d.data.at) > start + 65 * MINUTE),
       ).toBe(true);
+      for (const d of atBound) {
+        expect(d.input.chosenCandidate?.suppression?.reason).toBe(
+          "no_response",
+        );
+        expect(d.data.reasonJa).toContain("エアコンの反応を確認できない");
+      }
+      expect(
+        s.events({}, "events").items.find((e) => e.type === "decision")?.data,
+      ).toMatchObject({
+        reasonJa: expect.stringContaining("エアコンの反応を確認できない"),
+      });
     },
     { ACTUATION_MODE: "live", OPTIMIZER_MODE: "rules" },
   ));
@@ -447,6 +469,12 @@ it("keeps accepted heating after a rejected OFF and retries only after 30 minute
       repo.mutate((r) => {
         r.events.temperatureSide = "high";
         r.events.temperatureSince = c.now - 5 * MINUTE;
+      });
+      const accepted = repo.runtime().lastCommand!;
+      accepted.desiredState.setpointC = 20;
+      repo.updateCommand(accepted);
+      repo.mutate((r) => {
+        r.lastCommand = accepted;
       });
       const start = c.now;
       const sends: number[] = [];
@@ -461,7 +489,7 @@ it("keeps accepted heating after a rejected OFF and retries only after 30 minute
         "failed_definite",
       );
       expect(s.status("status").acKnowledge).toMatchObject({
-        lastCommand: { power: "on", setpointC: 24 },
+        lastCommand: { power: "on", setpointC: 20 },
         estimatedPower: "likely_on",
         lastCommandResult: "api_accepted",
       });
@@ -479,6 +507,13 @@ it("counts a 23:59:40 AI choice dispatched at 00:00:10 against the sleep limit",
   harness(
     async (s, p, c, repo) => {
       seed(s, p, c, repo, "learning", Date.parse("2026-12-15T14:59:40Z"));
+      // Keep 24 C valid and steady across midnight so the optional choice survives revalidation.
+      const settings = repo.settings().values;
+      settings.comfortBands.heat.sleep = settings.comfortBands.heat.day;
+      repo.updateSettings(settings, 2);
+      const model = thermalStore.loadThermalModel(repo)!;
+      model.steadyOffsetsC = { heat: 3, cool: -1 };
+      repo.put("optimizer_state", model.version, model.trainedAt, model);
       const run = vi.fn(async () => {
         c.now += 30000;
         return answer();
@@ -545,14 +580,19 @@ it.each(["outcome_unknown", "issuing", "api_accepted"] as const)(
         );
         p.sensor.read = vi.fn(async () => reading(25, c.now));
         await s.tick(c.now);
-        expect(p.ac.send).toHaveBeenCalledWith(
-          expect.any(String),
-          expect.objectContaining({ power: "off" }),
-          expect.any(AbortSignal),
-        );
-        expect(s.status("status").acKnowledge.estimatedPower).toBe(
-          "likely_off",
-        );
+        if (result === "api_accepted") {
+          expect(p.ac.send).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({ power: "on", setpointC: 22 }),
+            expect.any(AbortSignal),
+          );
+          expect(s.status("status").acKnowledge.estimatedPower).toBe(
+            "likely_on",
+          );
+        } else {
+          expect(p.ac.send).not.toHaveBeenCalled();
+          expect(s.status("status").acKnowledge.estimatedPower).toBe("unknown");
+        }
       },
       { ACTUATION_MODE: "live" },
     ),
@@ -666,31 +706,34 @@ it("keeps the optimizer contract valid after a degenerate SQL fit and on reading
     expect(V.OptimizerResponse(response)).toBe(true);
   }));
 
-it("uses the accepted recovery decision timestamp to defer weakening", () =>
+it("can return a stronger recovery setting to steady on excess before 60 minutes", () =>
   harness(
     async (s, p, c, repo) => {
-      seed(s, p, c, repo, "learning", undefined, 90);
+      seed(s, p, c, repo, "learning", undefined, 180, 0, 19);
       const start = c.now;
       p.sensor.read = vi.fn(async () =>
-        reading(c.now - start < 7 * MINUTE ? 19 : 23, c.now),
+        reading(c.now - start < 16 * MINUTE ? 19 : 25, c.now),
       );
       for (let m = 0; m <= 45; m++) {
         c.now = start + m * MINUTE;
-        if (m % 5 === 0) sync(s, "home", 3 + m, c.now);
         await s.tick(c.now);
       }
       const history = decisions(repo);
       const recovery = history.find(
         (d) => d.input.chosenCandidate?.basis === "need",
       );
+      const steady = history.find(
+        (d) => d.input.chosenCandidate?.id === "steady",
+      );
       expect(recovery?.input.chosenCandidate.id).toBe("stronger");
-      expect(p.ac.send).toHaveBeenCalledTimes(1);
-      expect(
-        history.map((d) => d.input.chosenCandidate?.suppression),
-      ).toContainEqual({
-        reason: "command_interval",
-        resumeAt: Date.parse(recovery!.data.at) + 60 * MINUTE,
+      expect(steady?.input.chosenCandidate).toMatchObject({
+        basis: "excess",
+        desired: { power: "on", setpointC: 22 },
       });
+      expect(Date.parse(steady!.data.at) - Date.parse(recovery!.data.at)).toBe(
+        16 * MINUTE,
+      );
+      expect(p.ac.send).toHaveBeenCalledTimes(2);
     },
     { ACTUATION_MODE: "live", OPTIMIZER_MODE: "rules" },
   ));

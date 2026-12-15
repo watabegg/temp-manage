@@ -29,9 +29,10 @@ export async function configurations() {
       g.env.ACTUATION_MODE.value,
       mode === "staging" ? "fake" : "live",
     );
-    assert.deepEqual(c.triggers, [
-      { type: "scheduled", schedule: "* * * * *" },
-    ]);
+    assert.deepEqual(
+      c.triggers,
+      mode === "staging" ? [] : [{ type: "scheduled", schedule: "* * * * *" }],
+    );
     result[mode] = {
       climate: c.name,
       gateway: g.name,

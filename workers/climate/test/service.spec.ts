@@ -262,7 +262,7 @@ describe("persistent executor and scheduler faults", () => {
       expect(repo.runtime().lastCommand?.commandId).toBe(second.commandId);
       expect(repo.runtime().lastCommand?.desiredState.power).toBe("off");
     }));
-  it("T11 fetch failure preserves old reading but blocks control", () =>
+  it("T11 transient fetch failure preserves usable reading; three failures block control", () =>
     harness(async (s, p, c, repo) => {
       await s.tick(c.now);
       const original = repo.latestSensor();
@@ -272,8 +272,19 @@ describe("persistent executor and scheduler faults", () => {
       });
       await s.tick(c.now);
       expect(repo.latestSensor()).toEqual(original);
+      expect(repo.runtime().sensorHealthy).toBe(true);
+      c.now += MINUTE;
+      await s.tick(c.now);
+      expect(repo.runtime().sensorHealthy).toBe(true);
+      c.now += MINUTE;
+      await s.tick(c.now);
       expect(repo.runtime().sensorHealthy).toBe(false);
       expect(repo.latestSensor()?.temperatureC).toBe(19);
+      p.sensor.read = vi.fn(async () => reading(21, c.now));
+      c.now += MINUTE;
+      await s.tick(c.now);
+      expect(repo.runtime().sensorHealthy).toBe(true);
+      expect(repo.runtime().sensorFailure).toBeUndefined();
     }));
   it("T19 competing settings updates use expectedVersion, ACK is replayable after expiry", () =>
     harness(async (s, p, c) => {
@@ -550,50 +561,51 @@ describe("presence, sleep and notifications", () => {
       expect(repo.runtime().control.paused).toBe(true);
     }));
 });
-it("F16 forecast created before a command is evaluated as intervened, never in the uncontaminated MAE", () =>
+it("existing forecasts remain exportable without creating or evaluating new forecasts", () =>
   harness(async (s, p, c, repo) => {
-    // Independent expected counts: one non-null 15-minute prediction, one intervened evaluation, zero uncontaminated samples.
-    for (let i = 0; i <= 25; i++) {
-      const at = c.now - (25 - i) * MINUTE;
-      repo.sensor(Math.floor(at / MINUTE), reading(20.5 - i * 0.02, at));
-    }
-    repo.mutate((r) => {
-      r.sensorHealthy = true;
-    });
-    await s.tick(c.now);
-    await s.manual(
-      {
-        installEpoch: "epoch_test",
-        clientCreatedAt: iso(c.now),
-        desiredState: off,
-      },
-      "intervention",
-      "r",
+    const forecast = {
+      id: "legacy_forecast",
+      issuedAt: iso(c.now),
+      dueAt: iso(c.now + 15 * MINUTE),
+      horizonMinutes: 15,
+      kind: "trend_continuation",
+      status: "heuristic",
+      temperatureC: 21,
+      intervalC: null,
+      commandGeneration: 0,
+      controlRevision: 1,
+      intervened: false,
+      evaluatedAt: null,
+    };
+    repo.storage.sql.exec(
+      "INSERT INTO forecasts(id,at,due_at,data_json,input_snapshot,baseline_c) VALUES(?,?,?,?,?,?)",
+      forecast.id,
+      forecast.issuedAt,
+      forecast.dueAt,
+      JSON.stringify(forecast),
+      "{}",
+      20,
     );
+    await s.tick(c.now);
     c.now += 15 * MINUTE;
     await s.tick(c.now);
     const rows = repo.storage.sql
-      .exec<{ data_json: string }>(
-        "SELECT data_json FROM forecasts WHERE evaluated_at IS NOT NULL",
+      .exec<{ data_json: string; actual_c: number | null }>(
+        "SELECT data_json,actual_c FROM forecasts",
       )
       .toArray();
-    expect(rows).toHaveLength(1);
-    expect(JSON.parse(rows[0]!.data_json)).toMatchObject({
-      intervened: true,
-      horizonMinutes: 15,
+    expect(rows).toEqual([
+      { data_json: JSON.stringify(forecast), actual_c: null },
+    ]);
+    const archive = s.export(
+      { from: iso(BASE - MINUTE), to: iso(c.now + MINUTE), format: "json" },
+      "export",
+    );
+    expect(V.ExportPage(archive.page)).toBe(true);
+    expect(archive.page.records).toContainEqual({
+      type: "forecast",
+      data: forecast,
     });
-    const clean = repo.storage.sql
-      .exec<{ data_json: string }>(
-        "SELECT data_json FROM forecast_metrics WHERE id='15_unintervened'",
-      )
-      .one();
-    expect(JSON.parse(clean.data_json).sampleCount).toBe(0);
-    const mixed = repo.storage.sql
-      .exec<{ data_json: string }>(
-        "SELECT data_json FROM forecast_metrics WHERE id='15_intervened'",
-      )
-      .one();
-    expect(JSON.parse(mixed.data_json).sampleCount).toBe(1);
   }));
 it("T15 the same night/episode cannot extend a 12-hour grant by repeated catch-up", () =>
   harness((s, p, c, repo) => {
@@ -686,21 +698,18 @@ it("A-06 C-03 lost response: replay age changes but evidence and expiry stay fix
     expect(replay.automationPermission).toEqual(before.automationPermission);
     expect(() => sync(s, "away", 1, c.now, 1000)).toThrow();
   }));
-it("B-01 expired backlog cannot block fresh forecasts", () =>
+it("B-01 missing ticks do not restart unused forecast persistence", () =>
   harness(async (s, p, c, repo) => {
-    for (let i = 0; i < 12; i++) {
-      await s.tick(c.now);
-      c.now += MINUTE;
-    }
-    c.now += 120 * MINUTE;
     await s.tick(c.now);
-    c.now += 15 * MINUTE;
+    c.now += 135 * MINUTE;
     await s.tick(c.now);
+    expect(repo.storage.sql.exec("SELECT id FROM forecasts").toArray()).toEqual(
+      [],
+    );
     expect(
-      repo.storage.sql
-        .exec("SELECT id FROM forecasts WHERE actual_c IS NOT NULL")
-        .toArray(),
-    ).toHaveLength(1);
+      repo.storage.sql.exec("SELECT id FROM forecast_metrics").toArray(),
+    ).toEqual([]);
+    expect(repo.latestSensor()?.fetchedAt).toBe(iso(c.now));
   }));
 it("B-03 indexed lease recovery avoids reading completed jobs", () =>
   harness((s, p, c, repo) => {
@@ -853,20 +862,23 @@ it.each(["heat", "cool"] as const)(
     harness(
       async (s, p, c, repo) => {
         const cool = season === "cool";
-        repo.updateSettings({ ...repo.settings().values, season }, 2);
+        const values = structuredClone(repo.settings().values);
+        // Leave room to strengthen: at night the setpoint never leaves the band.
+        values.comfortBands.cool.sleep.minC = 24;
+        repo.updateSettings({ ...values, season }, 2);
         repo.mutate((r) => {
           r.events.temperatureSide = cool ? "high" : "low";
         });
         p.sensor.read = async () => reading(cool ? 28 : 19, c.now);
         await s.tick(c.now);
-        for (let i = 0; i < 15; i++) {
+        for (let i = 0; i < 20; i++) {
           c.now += MINUTE;
-          if (i === 14) await s.enqueue("evaluate", { requestId: "again" });
+          if (i === 19) await s.enqueue("evaluate", { requestId: "again" });
           await s.tick(c.now);
         }
         expect(
           vi.mocked(p.ac.send).mock.calls.map((call) => call[1].setpointC),
-        ).toEqual(cool ? [27, 26] : [22, 23]);
+        ).toEqual(cool ? [25, 24] : [22, 23]);
       },
       { ACTUATION_MODE: "live" },
     ),
@@ -895,7 +907,7 @@ it.each([true, false])("GAP-019 real usage available=%s", (known) =>
   }),
 );
 
-it("keeps heuristic forecasts while training the thermal model at most once an hour", () =>
+it("stops unused forecasts while training the thermal model at most once an hour", () =>
   harness(async (s, p, c, repo) => {
     predictiveChoice(p, c, repo);
     await s.tick(c.now);
@@ -907,10 +919,7 @@ it("keeps heuristic forecasts while training the thermal model at most once an h
     const rows = repo.storage.sql
       .exec<{ data_json: string }>("SELECT data_json FROM forecasts")
       .toArray();
-    expect(rows.length).toBeGreaterThan(0);
-    expect(
-      rows.every((row) => JSON.parse(row.data_json).status !== "calibrated"),
-    ).toBe(true);
+    expect(rows).toEqual([]);
   }));
 
 it("GAP-009 cancelled inference cannot describe a dispatched action", () =>

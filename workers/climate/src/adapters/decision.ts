@@ -6,7 +6,7 @@ import type { Env } from "./ports";
 import { deadline, boundedJson, object } from "./io";
 import { candidateReasonTemplate } from "../domain/decision-reason";
 const SYSTEM_PROMPT =
-  "家庭用エアコンの運転計画者。今後60分を見通して、候補から次の一手を1つ選ぶ。優先順位は (1) 快適帯の維持 (2) 消費の小ささ（relativeEnergy）(3) 送信回数の少なさ（就寝中は特に）。予測の差が不確かさより小さいときはholdを選ぶ。候補以外は禁止。candidateId、reasonCode、reasonJaをJSONで返す。reasonCodeはcomfort_risk、energy_opportunity、stable、insufficient_dataのいずれか。";
+  "家庭用エアコンの運転計画者。今後60分を見通して、候補から次の一手を1つ選ぶ。優先順位は (1) 快適帯の維持 (2) 消費の小ささ（relativeEnergy）(3) 送信回数の少なさ（就寝中は特に）。安定運転を優先。室温が下がり続けている・下限に近いならhold（冷房は対称）。projectionがnullでもexpectedSteadyC（設定−offset）が帯内でtargetCに近づくならenergy_opportunityとして選んでよい。予測の差が不確かさより小さいときはholdを選ぶ。候補以外は禁止。candidateId、reasonCode、reasonJaをJSONで返す。reasonCodeはcomfort_risk、energy_opportunity、stable、insufficient_dataのいずれか。";
 export type ProviderName = "openai" | "workersAi";
 export type DecisionAccounting = {
   reserve: (provider: ProviderName, maxTokens: number) => boolean;
@@ -89,7 +89,9 @@ export class ProviderChain {
     this.attempted = false;
     if (
       context.candidates.every((c) => c.action === "hold") ||
-      context.candidates.some((c) => c.basis === "need" || c.basis === "excess")
+      context.candidates.some(
+        (c) => c.basis === "need" || c.basis === "excess" || c.basis === "band",
+      )
     )
       return validateDecision(fallback(), context);
     const prompt = JSON.stringify(context);

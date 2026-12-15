@@ -9,7 +9,7 @@
 | `GATEWAY` / `HOME` | Climate が同じ環境の Gateway と自身の Home を参照し、Home が SQLite を使う。 |
 | Gateway の公開設定 | workers.dev とプレビュー URL が無効で、ドメインとトリガーがない。 |
 | `actuation` | 両 Worker とも staging は `fake`、production は `live`。 |
-| Cron | Climate のトリガーは毎分のスケジュール1件だけ。 |
+| Cron | Climate は staging ではトリガーなし、production では毎分のスケジュール1件だけ。 |
 | `secrets` | 設定で宣言した秘密値の名前を Worker 別に列挙する。登録状況と値は未確認。 |
 
 終了コード 0 なら構成検査と CLI のバージョン取得に成功。JSON の `externalApis` と `deployment` は常に `NOT_RUN`、`secrets` は `NOT_READ_OR_SET`。外部 API の疎通、配備先の実状態、モデルの利用可否は未確認。

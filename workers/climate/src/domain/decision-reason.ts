@@ -6,6 +6,7 @@ export function suppressionReasonTemplate(s: Suppression): string {
   if (s.reason === "no_response")
     return "エアコンの反応を確認できないため、これ以上は強めません。";
   const reasons: Record<Suppression["reason"], string> = {
+    sleep_off: "就寝中は停止せず設定温度で調整します",
     permission: "在宅確認待ち",
     paused: "一時停止中",
     monitor: "観測のみ",
@@ -15,12 +16,13 @@ export function suppressionReasonTemplate(s: Suppression): string {
     outcome_unknown: "前回の操作結果が不明のため待機中",
     command_interval: "指示間隔のため待機中",
     off_reassert_interval: "停止の再送間隔のため待機中",
-    setpoint_limit: "設定温度の変更幅上限のため待機中",
+    setpoint_limit: "快適帯内に設定できる温度がないため待機中",
     on_limit: "1時間の操作上限のため待機中",
     off_limit: "1時間の停止上限のため待機中",
     no_response: "エアコンの反応を確認できないため、これ以上は強めません。",
   };
   const conditions: Partial<Record<Suppression["reason"], string>> = {
+    setpoint_limit: "快適帯の見直し後に再開",
     permission: "在宅確認後に再開",
     paused: "一時停止の解除後に再開",
     monitor: "自動運転への変更後に再開",
@@ -49,6 +51,10 @@ export function candidateReasonTemplate(
     return `${desired.mode === "heat" ? "暖房" : "冷房"}を${desired.setpointC}℃で入れる判断をしました。`;
   if (desired && candidate.id === "on")
     return `${desired.mode === "heat" ? "暖房" : "冷房"}を${desired.setpointC}℃で入れます。`;
+  if (desired && candidate.id === "steady")
+    return planned
+      ? `設定温度を${desired.setpointC}℃に整える判断をしました。`
+      : `設定温度を${desired.setpointC}℃に整えます。`;
   if (desired && (candidate.id === "stronger" || candidate.id === "weaker")) {
     const up = (candidate.id === "stronger") === (desired.mode === "heat");
     const change = `設定温度を${desired.setpointC}℃に${up ? "上げ" : "下げ"}`;

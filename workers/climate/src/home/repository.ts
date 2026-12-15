@@ -1,3 +1,5 @@
+import type { DailyControlMetrics } from "../domain/optimizer-types";
+import { migration0004 } from "./migration-0004";
 import { migration0003 } from "./migration-0003";
 import { migration0002 } from "./migration-0002";
 import { migration0001 } from "./migration-0001";
@@ -25,6 +27,13 @@ export type Runtime = {
   commandLeaseUntil: number;
   lastCommand: DTO.CommandRecord | null;
   lastCollectedSlot: number;
+  lastTickSlot?: number;
+  maintenance?: { quarter?: number; hour?: number; cleanup?: number };
+  controlMetrics?: {
+    daily: DailyControlMetrics;
+    flushSlot: number;
+    dirty: boolean;
+  };
   lastTickAt: string | null;
   lastSensorFetchAt: string | null;
   sensorHealthy: boolean;
@@ -45,6 +54,7 @@ export type Runtime = {
   lastAiAt?: number;
   optimizerAiPending?: boolean;
   lastOptimizerBand?: string;
+  reassertion?: { generation: number; since: number; needSince: number | null };
   lastOptimizerModelStatus?: string;
   lastMetricsSlot: number;
   lastTestNotificationRequestAt: number;
@@ -141,7 +151,20 @@ export class Repository {
     private clock: Clock,
   ) {
     this.atomic(() => {
-      storage.sql.exec(migration0001);
+      const exists = storage.sql
+        .exec(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+        )
+        .toArray().length;
+      const version = exists
+        ? storage.sql
+            .exec<{ version: number }>(
+              "SELECT max(version) AS version FROM schema_migrations",
+            )
+            .one().version
+        : 0;
+      if (version >= 4) return;
+      if (!version) storage.sql.exec(migration0001);
       if (
         !storage.sql
           .exec("SELECT 1 FROM schema_migrations WHERE version=2")
@@ -164,6 +187,12 @@ export class Repository {
           iso(clock.now()),
         );
       }
+      storage.sql.exec(migration0004);
+      storage.sql.exec(
+        "INSERT INTO schema_migrations(version,applied_at) VALUES(4,?)",
+        iso(clock.now()),
+      );
+      if (version === 3) return;
       for (const table of EXPORT_TABLES)
         storage.sql.exec(
           `CREATE INDEX IF NOT EXISTS ${table}_at ON ${table}(at,id)`,
@@ -200,16 +229,18 @@ export class Repository {
   stateCommand(acceptedOnly = false): DTO.CommandRecord | null {
     const row = this.storage.sql
       .exec<{ data_json: string }>(
-        "SELECT data_json FROM commands WHERE status='api_accepted' OR (?=0 AND status IN ('issuing','outcome_unknown')) ORDER BY at DESC,generation DESC LIMIT 1",
+        "SELECT data_json FROM commands WHERE status IN ('api_accepted','issuing','outcome_unknown') AND (?=0 OR status='api_accepted') ORDER BY at DESC,generation DESC LIMIT 1",
         acceptedOnly ? 1 : 0,
       )
       .toArray()[0];
     return row ? JSON.parse(row.data_json) : null;
   }
   save(r: Runtime): void {
+    const json = JSON.stringify(r);
     this.storage.sql.exec(
-      "UPDATE runtime_state SET data_json=? WHERE id=1",
-      JSON.stringify(r),
+      "UPDATE runtime_state SET data_json=? WHERE id=1 AND data_json<>?",
+      json,
+      json,
     );
   }
   mutate<T>(fn: (r: Runtime) => T): T {
@@ -516,19 +547,52 @@ export class Repository {
   }
   maintain(now: number): void {
     this.atomic(() => {
-      // Aggregate only the just-completed buckets; never rescan an entire retention window.
-      for (const [table, step] of [
-        ["aggregates_15m", 900000],
-        ["aggregates_1h", 3600000],
+      const r = this.runtime();
+      const progress = (r.maintenance ??= {});
+      for (const [table, step, key] of [
+        ["aggregates_15m", 15 * MINUTE, "quarter"],
+        ["aggregates_1h", 60 * MINUTE, "hour"],
       ] as const) {
-        const bucket = Math.floor(now / step) * step - step;
-        this.storage.sql.exec(
-          `INSERT OR IGNORE INTO ${table}(bucket,count,expected_count,min_c,max_c,avg_c,min_rh,max_rh,avg_rh,quality_counts) SELECT ?,count(*),?,min(temperature_c),max(temperature_c),avg(temperature_c),min(rh_pct),max(rh_pct),avg(rh_pct),json_object('timestamp_unknown',sum(quality='timestamp_unknown'),'provider_timestamp',sum(quality='provider_timestamp')) FROM measurements WHERE at>=? AND at<?`,
-          bucket,
-          step / 60000,
-          iso(bucket),
-          iso(bucket + step),
-        );
+        const completed = Math.floor(now / step) - 1;
+        if (progress[key] === undefined) {
+          const last = this.storage.sql
+            .exec<{ bucket: number | null }>(
+              `SELECT max(bucket) AS bucket FROM ${table}`,
+            )
+            .one().bucket;
+          const first =
+            last === null
+              ? this.storage.sql
+                  .exec<{ at: string | null }>(
+                    "SELECT min(at) AS at FROM measurements",
+                  )
+                  .one().at
+              : null;
+          progress[key] =
+            last !== null
+              ? Math.floor(last / step)
+              : first
+                ? Math.floor(Date.parse(first) / step) - 1
+                : completed;
+        }
+        // Catch up missed boundaries in bounded batches, including an interrupted cleanup.
+        const until = Math.min(completed, progress[key]! + 96);
+        for (let slot = progress[key]! + 1; slot <= until; slot++) {
+          const bucket = slot * step;
+          this.storage.sql.exec(
+            `INSERT OR IGNORE INTO ${table}(bucket,count,expected_count,min_c,max_c,avg_c,min_rh,max_rh,avg_rh,quality_counts) SELECT ?,count(*),?,min(temperature_c),max(temperature_c),avg(temperature_c),min(rh_pct),max(rh_pct),avg(rh_pct),json_object('timestamp_unknown',sum(quality='timestamp_unknown'),'provider_timestamp',sum(quality='provider_timestamp')) FROM measurements WHERE at>=? AND at<?`,
+            bucket,
+            step / MINUTE,
+            iso(bucket),
+            iso(bucket + step),
+          );
+        }
+        progress[key] = until;
+      }
+      const cleanup = Math.floor(now / (6 * 60 * MINUTE));
+      if (progress.cleanup === cleanup) {
+        this.save(r);
+        return;
       }
       const raw = iso(now - 90 * 86400000),
         year = iso(now - 365 * 86400000),
@@ -544,26 +608,32 @@ export class Repository {
           ? year
           : raw;
         this.storage.sql.exec(
-          `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE at<? ORDER BY at LIMIT 100)`,
+          `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE at<? ORDER BY at LIMIT 2500)`,
           cutoff,
         );
       }
       this.storage.sql.exec(
-        "DELETE FROM saved_requests WHERE scope IN (SELECT scope FROM saved_requests WHERE at<? ORDER BY at LIMIT 100)",
+        "DELETE FROM saved_requests WHERE scope IN (SELECT scope FROM saved_requests WHERE at<? ORDER BY at LIMIT 2500)",
         year,
       );
       this.storage.sql.exec(
-        "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE at<? LIMIT 100)",
+        "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE at<? LIMIT 2500)",
         week,
       );
       this.storage.sql.exec(
-        "DELETE FROM aggregates_15m WHERE bucket IN (SELECT bucket FROM aggregates_15m WHERE bucket<? LIMIT 100)",
+        "DELETE FROM aggregates_15m WHERE bucket IN (SELECT bucket FROM aggregates_15m WHERE bucket<? LIMIT 2500)",
         now - 365 * 86400000,
       );
       this.storage.sql.exec(
-        "DELETE FROM aggregates_1h WHERE bucket IN (SELECT bucket FROM aggregates_1h WHERE bucket<? LIMIT 100)",
+        "DELETE FROM aggregates_1h WHERE bucket IN (SELECT bucket FROM aggregates_1h WHERE bucket<? LIMIT 2500)",
         now - 3 * 365 * 86400000,
       );
+      this.storage.sql.exec(
+        "DELETE FROM optimizer_state WHERE id GLOB 'daily:????-??-??' AND id<?",
+        `daily:${iso(now + 9 * 60 * MINUTE - 59 * 86400000).slice(0, 10)}`,
+      );
+      progress.cleanup = cleanup;
+      this.save(r);
     });
   }
 }

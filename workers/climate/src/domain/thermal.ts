@@ -581,6 +581,8 @@ export function createProjector(
         maxC: Math.max(
           ...proposed.points.slice(0, 13).map((p) => p.temperatureC),
         ),
+        min120C: Math.min(...proposed.points.map((p) => p.temperatureC)),
+        max120C: Math.max(...proposed.points.map((p) => p.temperatureC)),
         t15C: proposed.points[3]!.temperatureC,
         t30C: proposed.points[6]!.temperatureC,
         t60C: proposed.points[12]!.temperatureC,
@@ -642,4 +644,81 @@ export function createProjector(
       return best;
     },
   };
+}
+
+/** Median command minus observation after an unchanged ON setting has settled for an hour. */
+export function learnSteadyOffsets(
+  measurements: readonly SensorReading[],
+  commands: readonly CommandRecord[],
+  now: number,
+  previous?: { heat: number; cool: number },
+): { heat: number; cool: number } {
+  const offsets = { heat: [] as number[], cool: [] as number[] };
+  const events = commands
+    .filter((c) =>
+      ["api_accepted", "issuing", "outcome_unknown"].includes(c.result),
+    )
+    .map((command) => ({
+      at: Date.parse(command.dispatchedAt ?? command.preparedAt),
+      command,
+    }))
+    .filter((e) => Number.isFinite(e.at) && e.at <= now)
+    .sort(
+      (a, b) =>
+        a.at - b.at ||
+        a.command.commandGeneration - b.command.commandGeneration,
+    );
+  let cursor = 0;
+  let desired: DesiredAcState | null = null;
+  let since = Infinity;
+  const minutes = new Set<number>();
+  for (const sensor of [...measurements].sort(
+    (a, b) => Date.parse(a.fetchedAt) - Date.parse(b.fetchedAt),
+  )) {
+    const at = Date.parse(sensor.fetchedAt);
+    if (!Number.isFinite(at) || at < now - 1440 * MINUTE || at > now) continue;
+    while (cursor < events.length && events[cursor]!.at <= at) {
+      const event = events[cursor++]!;
+      if (event.command.result !== "api_accepted") {
+        desired = null;
+        since = Infinity;
+      } else {
+        const next = event.command.desiredState;
+        if (
+          !desired ||
+          desired.power !== next.power ||
+          desired.mode !== next.mode ||
+          desired.setpointC !== next.setpointC
+        )
+          since = event.at;
+        desired = next;
+      }
+    }
+    const minute = Math.floor(at / MINUTE);
+    if (
+      desired?.power !== "on" ||
+      at - since < 60 * MINUTE ||
+      sensor.quality === "invalid" ||
+      !Number.isFinite(sensor.temperatureC) ||
+      minutes.has(minute)
+    )
+      continue;
+    minutes.add(minute);
+    offsets[desired.mode].push(desired.setpointC - sensor.temperatureC);
+  }
+  const result = { heat: previous?.heat ?? 1, cool: previous?.cool ?? -1 };
+  for (const mode of ["heat", "cool"] as const) {
+    const values = offsets[mode].sort((a, b) => a - b);
+    if (values.length >= 30) {
+      const middle = Math.floor(values.length / 2);
+      result[mode] =
+        values.length % 2
+          ? values[middle]!
+          : (values[middle - 1]! + values[middle]!) / 2;
+    }
+    const sign = mode === "heat" ? 1 : -1;
+    if (!Number.isFinite(result[mode])) result[mode] = sign;
+    result[mode] = sign * Math.max(-2, Math.min(3, sign * result[mode]));
+  }
+  return result;
 }

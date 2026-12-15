@@ -167,3 +167,38 @@ it("does not reuse invalid JSON or another model version", async () => {
     expect(loadThermalModel(repo)).toBeNull();
   });
 });
+
+it("learns steady offset hourly without weather, preserves it on insufficient observations and reads existing model rows", async () => {
+  await withRepo((repo) => {
+    addCommand(repo, NOW - 200 * MINUTE, "on");
+    for (let m = 0; m < 40; m++)
+      repo.sensor(NOW / MINUTE - 40 + m, {
+        id: `steady_${m}`,
+        fetchedAt: iso(NOW - (40 - m) * MINUTE),
+        measuredAt: null,
+        providerEventAt: null,
+        temperatureC: m < 21 ? 22.6 : 23,
+        relativeHumidityPct: 45,
+        batteryPct: null,
+        quality: "timestamp_unknown",
+      });
+    const learned = updateThermalModel(repo, NOW);
+    expect(learned.status).toBe("learning");
+    expect(learned.steadyOffsetsC?.heat).toBeCloseTo(1.4);
+    expect(learned.steadyOffsetsC?.cool).toBe(-1);
+    expect(updateThermalModel(repo, NOW + 59 * MINUTE)).toEqual(learned);
+    // After the observation window expires, the previous median is retained.
+    const retained = updateThermalModel(repo, NOW + 25 * 60 * MINUTE);
+    expect(retained.steadyOffsetsC).toEqual(learned.steadyOffsetsC);
+    delete retained.steadyOffsetsC;
+    repo.storage.sql.exec(
+      "UPDATE optimizer_state SET data_json=? WHERE id=?",
+      JSON.stringify(retained),
+      retained.version,
+    );
+    expect(loadThermalModel(repo)?.steadyOffsetsC).toBeUndefined();
+    expect(
+      updateThermalModel(repo, NOW + 26 * 60 * MINUTE).steadyOffsetsC,
+    ).toEqual({ heat: 1, cool: -1 });
+  });
+});

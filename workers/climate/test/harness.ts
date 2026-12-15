@@ -1,3 +1,5 @@
+import { canonical } from "../src/adapters/io";
+import { sleepWindow } from "../src/domain/time";
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { vi } from "vitest";
@@ -112,12 +114,24 @@ export async function harness<T>(
   );
 }
 
+// Optional decisions assume that the current band has already been applied.
+export function markCurrentBand(repo: Repository, now: number) {
+  const settings = repo.settings().values;
+  const sleep = sleepWindow(now, settings).active;
+  const season = settings.season;
+  const band = settings.comfortBands[season][sleep ? "sleep" : "day"];
+  repo.mutate((r) => {
+    r.lastOptimizerBand = canonical({ season, sleep, band });
+  });
+}
+
 // A real, optional predictive choice for tests that need an in-flight AI request.
 export function predictiveChoice(
   p: Ports,
   c: { now: number },
   repo: Repository,
 ) {
+  markCurrentBand(repo, c.now);
   for (let minutes = 25; minutes >= 1; minutes--) {
     const at = c.now - minutes * MINUTE;
     repo.sensor(Math.floor(at / MINUTE), reading(20.2 + minutes * 0.03, at));

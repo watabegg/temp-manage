@@ -241,3 +241,33 @@ describe("optimizer context", () => {
     );
   });
 });
+
+it.each(["heat", "cool"] as const)(
+  "provides steady temperatures even when all projections are null (%s)",
+  (season) => {
+    const i = input({
+      lastCommand: command(),
+      steadyOffsetC: season === "heat" ? 1.5 : -1.5,
+    });
+    i.settings.season = season;
+    i.lastCommand!.desiredState.mode = season;
+    i.candidates = i.candidates.map((candidate) => ({
+      ...candidate,
+      ...(candidate.desired
+        ? { desired: { ...candidate.desired, mode: season } }
+        : {}),
+      projection: null,
+    }));
+    const context = buildOptimizerContext(i);
+    expect(context.candidates[0]?.expectedSteadyC).toBe(
+      season === "heat" ? 20.5 : 23.5,
+    );
+    expect(context.candidates[1]?.expectedSteadyC).toBe(
+      season === "heat" ? 19.5 : 22.5,
+    );
+    expect(context.targetC).toBe(season === "heat" ? 21 : 27);
+    expect(
+      context.candidates.every((candidate) => candidate.projection === null),
+    ).toBe(true);
+  },
+);

@@ -59,10 +59,11 @@ export type Decision = {
   reasonJa: string;
 };
 export type Candidate = {
-  id: "hold" | "on" | "stronger" | "weaker" | "off";
+  id: "hold" | "on" | "steady" | "stronger" | "weaker" | "off";
   action: "hold" | "off" | "set";
   desired: DTO.DesiredAcState | null;
-  basis?: "need" | "excess" | "predictive" | "energy";
+  basis?: "need" | "excess" | "band" | "predictive" | "energy";
+  expectedSteadyC?: number | null;
   suppression?: Suppression;
   projection: Projection | null;
 };
@@ -80,7 +81,8 @@ export type Suppression = {
     | "setpoint_limit"
     | "on_limit"
     | "off_limit"
-    | "no_response";
+    | "no_response"
+    | "sleep_off";
   resumeAt: number | null;
 };
 export type DecisionContext = import("./decision-context").OptimizerContext;

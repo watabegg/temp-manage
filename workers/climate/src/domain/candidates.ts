@@ -26,28 +26,30 @@ export type CandidateInput = {
   /** Last accepted command, including manual commands. */
   lastCommand: CommandRecord | null;
   uncertain?: boolean;
-  recoveryUntil?: number | null;
   lastAttempt?: CommandRecord | null;
   /** Total sends of either power state in the preceding 60 minutes. */
   commandsLastHour: number;
-  /** OFF sends in the preceding 60 minutes (at most two). */
-  offCommandsLastHour: number;
   /** Earliest time the total drops below four; the old ON-only name is retained. */
   onLimitResumeAt?: number | null;
-  offLimitResumeAt?: number | null;
   /** Earliest time the total drops below three (optional operations). */
   optionalLimitResumeAt?: number | null;
   dwellMinutes: number;
   trend: Trend;
   reassertNeeded?: boolean;
+  rapidLoss?: boolean;
+  settingSince?: number | null;
   projector: Projector;
   isSleep: boolean;
   sleepOptionalCommandsLastHour: number;
   sleepOptionalResumeAt?: number | null;
   /** Time of the last accepted power change; setting-only sends do not reset it. */
   powerChangedAt?: number | null;
-  /** Most recent accepted ON setting in this season, even if the last command was OFF. */
-  lastSameModeSetpointC?: number | null;
+  powerChangeAutomatic?: boolean;
+  lastAutomaticOffAt?: number | null;
+  lastManualAt?: number | null;
+  lastOptionalAt?: number | null;
+  bandChanged?: boolean;
+  steadyOffsetC?: number;
 };
 
 export type RulePolicyState = {
@@ -58,12 +60,31 @@ export type RulePolicyState = {
   trend: Trend;
 };
 
-function energyTarget(
+export function energyTarget(
   season: HvacSeason,
   band: RulePolicyState["band"],
 ): number {
   if (band.maxC - band.minC < 2) return (band.minC + band.maxC) / 2;
   return season === "heat" ? band.minC + 1 : band.maxC - 1;
+}
+
+export function steadySetting(
+  season: HvacSeason,
+  band: RulePolicyState["band"],
+  capability: Capability,
+  offsetC = season === "heat" ? 1 : -1,
+): number {
+  const sign = season === "heat" ? 1 : -1;
+  const offset = Number.isFinite(offsetC)
+    ? sign * Math.max(-2, Math.min(3, sign * offsetC))
+    : sign;
+  const low = Math.max(16, Math.ceil(capability.minC), Math.ceil(band.minC));
+  const high = Math.min(32, Math.floor(capability.maxC), Math.floor(band.maxC));
+  if (low > high) return NaN;
+  return Math.max(
+    low,
+    Math.min(high, Math.round(energyTarget(season, band) + offset)),
+  );
 }
 
 /** Mirror cooling into heating coordinates: low values always mean need. */
@@ -199,14 +220,26 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
       Math.min(Math.min(32, i.capability.maxC), Math.round(n)),
     );
   const currentSetpoint = on ? last.desiredState.setpointC : null;
+  const steadyOffsetC = Number.isFinite(i.steadyOffsetC)
+    ? sign * Math.max(-2, Math.min(3, sign * i.steadyOffsetC!))
+    : sign;
+  const steadySetpoint = steadySetting(
+    season,
+    band,
+    i.capability,
+    steadyOffsetC,
+  );
+  if (!Number.isFinite(steadySetpoint)) return suppress("setpoint_limit");
+  // In bed, a setpoint beyond the band is uncomfortable even while the room is still cold.
+  const overshoot = i.isSleep ? 0 : 1;
   const strongerBound =
     season === "heat"
-      ? Math.min(32, i.capability.maxC, Math.floor(band.maxC + 2))
-      : Math.max(16, i.capability.minC, Math.ceil(band.minC - 2));
+      ? Math.min(32, i.capability.maxC, Math.floor(band.maxC + overshoot))
+      : Math.max(16, i.capability.minC, Math.ceil(band.minC - overshoot));
   const weakerBound =
     season === "heat"
-      ? Math.max(16, i.capability.minC, Math.ceil(band.minC - 2))
-      : Math.min(32, i.capability.maxC, Math.floor(band.maxC + 2));
+      ? Math.max(16, i.capability.minC, Math.ceil(band.minC))
+      : Math.min(32, i.capability.maxC, Math.floor(band.maxC));
   const setting = (
     setpointC: number,
     power: "on" | "off" = "on",
@@ -230,30 +263,46 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     weaker !== null &&
     sign * weaker < sign * currentSetpoint &&
     sign * weaker >= sign * weakerBound;
-  const onSetting = () =>
-    setting(
-      i.projector.setpointFor(season, energyTarget(season, band)) ??
-        i.lastSameModeSetpointC ??
-        (accepted && last.desiredState.mode === season
-          ? last.desiredState.setpointC
-          : null) ??
-        (season === "heat" ? 22 : 27),
-    );
-  const offSetting = () =>
-    setting(currentSetpoint ?? (season === "heat" ? 22 : 27), "off");
+  const onSetting = () => setting(steadySetpoint);
+  const offSetting = () => setting(currentSetpoint ?? steadySetpoint, "off");
   const project = (desired: DesiredAcState | null) =>
     !i.uncertain && i.projector.status === "ready"
       ? i.projector.project(desired, keep)
       : null;
   candidates[0]!.projection = project(keep);
+  candidates[0]!.expectedSteadyC =
+    currentSetpoint === null ? null : currentSetpoint - steadyOffsetC;
 
   const gate = (desired: DesiredAcState): Suppression | null => {
-    const interval =
-      attempt?.desiredState.power === "off" && desired.power === "off"
-        ? 30
-        : !attempt || attempt.desiredState.power !== desired.power
-          ? 20
-          : 15;
+    const powerAge = i.powerChangedAt == null ? age : i.now - i.powerChangedAt;
+    const automaticPower =
+      i.powerChangeAutomatic ?? last?.source === "automatic";
+    if (desired.power === "off" && i.isSleep)
+      return { reason: "sleep_off", resumeAt: null };
+    if (
+      desired.power === "off" &&
+      on &&
+      automaticPower &&
+      powerAge < 120 * MINUTE
+    )
+      return {
+        reason: "command_interval",
+        resumeAt: i.now - powerAge + 120 * MINUTE,
+      };
+    if (
+      desired.power === "on" &&
+      !on &&
+      last?.desiredState.power === "off" &&
+      automaticPower
+    ) {
+      const delay = t < min - 0.5 ? 20 : 60;
+      if (powerAge < delay * MINUTE)
+        return {
+          reason: "command_interval",
+          resumeAt: i.now - powerAge + delay * MINUTE,
+        };
+    }
+    const interval = 15;
     const intervalResumeAt = Number.isFinite(attemptAge)
       ? i.now - attemptAge + interval * MINUTE
       : null;
@@ -265,16 +314,11 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
             ? null
             : Math.max(i.onLimitResumeAt, intervalResumeAt ?? 0),
       };
-    if (desired.power === "off" && i.offCommandsLastHour >= 2)
-      return {
-        reason: "off_limit",
-        resumeAt:
-          i.offLimitResumeAt == null
-            ? null
-            : Math.max(i.offLimitResumeAt, intervalResumeAt ?? 0),
-      };
     if (attempt?.result === "outcome_unknown" && attemptAge < 10 * MINUTE)
-      return { reason: "outcome_unknown", resumeAt: intervalResumeAt };
+      return {
+        reason: "outcome_unknown",
+        resumeAt: i.now - attemptAge + 10 * MINUTE,
+      };
     if (attemptAge < interval * MINUTE)
       return { reason: "command_interval", resumeAt: intervalResumeAt };
     return null;
@@ -285,15 +329,6 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     basis: NonNullable<Candidate["basis"]>,
     projection = project(desired),
   ) => {
-    if (
-      (id === "weaker" || (id === "off" && basis === "energy")) &&
-      i.recoveryUntil != null &&
-      i.now < i.recoveryUntil
-    ) {
-      if (candidates.length === 1)
-        suppress("command_interval", i.recoveryUntil);
-      return;
-    }
     const suppression = gate(desired);
     if (suppression) {
       if (candidates.length === 1) candidates[0]!.suppression = suppression;
@@ -306,43 +341,94 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
       desired,
       basis,
       projection,
+      expectedSteadyC:
+        desired.power === "on" ? desired.setpointC - steadyOffsetC : null,
     });
   };
+
+  const manualUntil =
+    i.lastManualAt == null ? -Infinity : i.lastManualAt + 120 * MINUTE;
+  if (
+    i.isSleep &&
+    currentSetpoint !== null &&
+    (currentSetpoint < band.minC || currentSetpoint > band.maxC)
+  ) {
+    if (i.uncertain) return suppress("outcome_unknown");
+    if (i.now < manualUntil) return suppress("command_interval", manualUntil);
+    add("steady", onSetting(), "band");
+    return candidates;
+  }
 
   if (need || excess) {
     if (i.dwellMinutes < 5)
       return suppress("dwell", i.now + (5 - i.dwellMinutes) * MINUTE);
     if (need) {
       if (i.uncertain || !on) add("on", onSetting(), "need");
-      else if (!canStrengthen) {
-        // Dwell alone can predate arrival at the bound: require 30 minutes at this setting too.
-        if (age >= 30 * MINUTE && i.dwellMinutes >= 30)
-          return suppress("no_response");
-        return suppress(
-          "command_interval",
-          i.now +
-            Math.max(0, 30 * MINUTE - age, (30 - i.dwellMinutes) * MINUTE),
-        );
-      } else if (i.reassertNeeded && age >= 10 * MINUTE) {
+      else if (sign * currentSetpoint! < sign * steadySetpoint)
+        add("steady", onSetting(), "need");
+      else if (i.rapidLoss || !canStrengthen) {
+        const settingAge =
+          i.settingSince == null ? age : i.now - i.settingSince;
+        const noResponse =
+          !canStrengthen && settingAge >= 30 * MINUTE && i.dwellMinutes >= 30;
+        if (
+          i.rapidLoss ||
+          (i.reassertNeeded && Math.min(age, attemptAge) >= 60 * MINUTE)
+        )
+          add("on", last.desiredState, "need");
+        if (noResponse) {
+          for (const candidate of candidates)
+            candidate.suppression = { reason: "no_response", resumeAt: null };
+        } else if (!i.rapidLoss && candidates.length === 1)
+          return suppress(
+            "command_interval",
+            i.now +
+              Math.max(
+                0,
+                30 * MINUTE - settingAge,
+                (30 - i.dwellMinutes) * MINUTE,
+              ),
+          );
+      } else if (i.reassertNeeded && Math.min(age, attemptAge) >= 20 * MINUTE)
         add("stronger", setting(stronger!), "need");
-      } else
+      else
         return suppress(
           "command_interval",
-          age < 10 * MINUTE ? i.now - age + 10 * MINUTE : null,
+          Math.min(age, attemptAge) < 20 * MINUTE
+            ? i.now - Math.min(age, attemptAge) + 20 * MINUTE
+            : null,
         );
-    } else if (i.uncertain) add("off", offSetting(), "excess");
+    } else if (i.uncertain) return suppress("outcome_unknown");
     else if (on) {
-      if (t > max + 0.5 || !canWeaken) add("off", offSetting(), "excess");
-      else add("weaker", setting(weaker!), "excess");
+      if (sign * currentSetpoint! > sign * steadySetpoint)
+        add("steady", onSetting(), "excess");
+      else if (Math.min(age, attemptAge) < 30 * MINUTE)
+        return suppress(
+          "command_interval",
+          i.now - Math.min(age, attemptAge) + 30 * MINUTE,
+        );
+      else if (canWeaken) add("weaker", setting(weaker!), "excess");
+      else if (t > max + 0.5) add("off", offSetting(), "excess");
     }
     return candidates;
   }
 
   if (i.uncertain) return suppress("outcome_unknown");
 
-  // Optional moves reserve the fourth hourly send for observed comfort needs.
+  // Once stopped, wait for observed need instead of undoing OFF on an in-band prediction.
+  if ((accepted && last.desiredState.power === "off") || (i.bandChanged && !on))
+    return candidates;
+
+  if (i.now < manualUntil) return suppress("command_interval", manualUntil);
+  if (i.bandChanged && on && Math.abs(currentSetpoint! - steadySetpoint) >= 1) {
+    add("steady", onSetting(), "band");
+    return candidates;
+  }
+  // Optional moves reserve the fourth send for observed comfort recovery.
   if (i.commandsLastHour >= 3)
     return suppress("on_limit", i.optionalLimitResumeAt ?? null);
+  if (i.lastOptionalAt != null && i.now - i.lastOptionalAt < 60 * MINUTE)
+    return suppress("command_interval", i.lastOptionalAt + 60 * MINUTE);
   if (i.isSleep && i.sleepOptionalCommandsLastHour >= 1)
     return suppress("command_interval", i.sleepOptionalResumeAt ?? null);
   if (attemptAge < 15 * MINUTE)
@@ -350,14 +436,24 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
   const powerAge = i.powerChangedAt == null ? age : i.now - i.powerChangedAt;
   const keepProjection = candidates[0]!.projection;
   if (on) {
-    if (canWeaken) {
+    if (
+      canWeaken &&
+      sign * (s.temperatureC - energyTarget(season, band)) >= 1
+    ) {
       const desired = setting(weaker!);
       const projection = project(desired);
       const future = projection && oriented(season, band, projection.t60C);
       if (
         projection
           ? future!.t - projection.uncertaintyC >= min
-          : learningWeaker(state)
+          : learningWeaker(state) ||
+            (i.trend.status === "insufficient" &&
+              weaker! - steadyOffsetC >= band.minC &&
+              weaker! - steadyOffsetC <= band.maxC &&
+              Math.abs(weaker! - steadyOffsetC - energyTarget(season, band)) <
+                Math.abs(
+                  currentSetpoint! - steadyOffsetC - energyTarget(season, band),
+                ))
       )
         add("weaker", desired, "energy", projection);
     }
@@ -366,10 +462,23 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
       (keepProjection ? needExit(keepProjection, state, 45) : predictive(state))
     )
       add("stronger", setting(stronger!), "predictive");
-    if (powerAge >= 30 * MINUTE) {
+    if (
+      !i.isSleep &&
+      powerAge >= 120 * MINUTE &&
+      (i.lastAutomaticOffAt == null ||
+        i.now - i.lastAutomaticOffAt >= 360 * MINUTE)
+    ) {
       const desired = offSetting();
       const projection = project(desired);
-      if (projection && safeForHour(projection, band))
+      if (
+        projection &&
+        projection.min120C !== undefined &&
+        projection.max120C !== undefined &&
+        (projection.minutesToBandExit === null ||
+          projection.minutesToBandExit > 120) &&
+        projection.min120C - 2 * projection.uncertaintyC >= band.minC &&
+        projection.max120C + 2 * projection.uncertaintyC <= band.maxC
+      )
         add("off", desired, "energy", projection);
     }
   } else if (
@@ -382,7 +491,9 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
 }
 
 export const comfortRequired = (candidates: Candidate[]): boolean =>
-  candidates.some((c) => c.basis === "need" || c.basis === "excess");
+  candidates.some(
+    (c) => c.basis === "need" || c.basis === "excess" || c.basis === "band",
+  );
 export const rulesOnly = (candidates: Candidate[]): boolean =>
   comfortRequired(candidates) || candidates.every((c) => c.id === "hold");
 
@@ -393,7 +504,9 @@ export function rulePolicy(
   const hold = candidates.find((c) => c.id === "hold");
   if (!hold) throw new Error("Candidate list must include hold");
   let selected =
-    candidates.find((c) => c.basis === "need" || c.basis === "excess") ?? hold;
+    candidates.find(
+      (c) => c.basis === "need" || c.basis === "excess" || c.basis === "band",
+    ) ?? hold;
   if (selected === hold && !hold.suppression) {
     if (hold.projection) {
       const safe = candidates.filter(
@@ -422,7 +535,21 @@ export function rulePolicy(
             (c) => c.id === (state.estimatedOn ? "stronger" : "on"),
           ) ?? hold;
       } else if (learningWeaker(state)) {
-        selected = candidates.find((c) => c.id === "weaker") ?? hold;
+        selected =
+          candidates.find(
+            (c) =>
+              c.id === "weaker" &&
+              c.expectedSteadyC != null &&
+              c.expectedSteadyC >= state.band.minC &&
+              c.expectedSteadyC <= state.band.maxC &&
+              Math.abs(
+                c.expectedSteadyC - energyTarget(state.season, state.band),
+              ) <
+                Math.abs(
+                  (hold.expectedSteadyC ?? Infinity) -
+                    energyTarget(state.season, state.band),
+                ),
+          ) ?? hold;
       }
     }
   }
@@ -431,7 +558,9 @@ export function rulePolicy(
       ? selected.suppression
         ? "insufficient_data"
         : "stable"
-      : selected.basis === "excess" ||
+      : selected.basis === "need" ||
+          selected.basis === "excess" ||
+          selected.basis === "band" ||
           selected.id === "on" ||
           selected.id === "stronger"
         ? "comfort_risk"

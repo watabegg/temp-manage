@@ -85,7 +85,7 @@ describe("service provider budgets", () => {
           const run = vi.fn(async () => ({ response: JSON.stringify(answer) }));
           Object.assign(s.env, { AI: { run } });
           repo.mutate((r) => {
-            r.lastAiAt = c.now - 20 * MINUTE;
+            r.lastAiAt = c.now - 60 * MINUTE;
             if (limit === "cycles") r.daily.decisionCycles = 100;
             else r.daily.inputTokens = 100000;
           });
@@ -119,6 +119,7 @@ describe("service provider budgets", () => {
       predictiveChoice(p, c, repo);
       repo.mutate((r) => {
         r.lastReviewSlot = -1;
+        delete r.lastAiAt; // Isolate the provider breaker from the hourly decision throttle.
       });
       await s.tick(c.now);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -134,7 +135,7 @@ it("T23 missing usage retains token reservation and stops the next AI attempt wi
       await s.tick(c.now);
       const charged = repo.runtime().daily.reservedTokens;
       expect(charged).toBeGreaterThan(0);
-      c.now += 30 * MINUTE;
+      c.now += 60 * MINUTE;
       predictiveChoice(p, c, repo);
       repo.mutate((r) => {
         r.lastReviewSlot = -1;
@@ -149,7 +150,8 @@ it("T23 missing usage retains token reservation and stops the next AI attempt wi
       expect(charged * 2).toBeGreaterThan(10000);
       // With room for the pending reservation the same predictive choice reaches AI.
       Object.assign(s.env, { DAILY_TOKEN_LIMIT: "20000" });
-      c.now += 30 * MINUTE;
+      c.now += 60 * MINUTE;
+      sync(s, "home", 2, c.now);
       predictiveChoice(p, c, repo);
       await s.tick(c.now);
       expect(run).toHaveBeenCalledTimes(2);

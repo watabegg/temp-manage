@@ -1,5 +1,4 @@
 // Shared contracts between the thermal model, candidate builder, LLM context and metrics.
-// Owned by the orchestrator: lanes import from here and must not change it without asking.
 import type {
   DesiredAcState,
   OptimizerThermalMetrics,
@@ -46,6 +45,7 @@ export type ThermalModel = {
    */
   status: "learning" | "ready";
   readyModes: HvacMode[];
+  steadyOffsetsC?: { heat: number; cool: number };
   params: ThermalParams;
   metrics: ThermalMetrics;
 };
@@ -59,6 +59,9 @@ export type Projection = {
   /** Extrema across the complete next 60-minute path (including the current temperature). */
   minC: number;
   maxC: number;
+  /** Full 120-minute path, required for optional OFF. */
+  min120C?: number;
+  max120C?: number;
   t30C: number;
   t60C: number;
   /** Half-width of the 90% error band at 60 minutes (holdout p90). */

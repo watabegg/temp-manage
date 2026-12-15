@@ -13,7 +13,6 @@ import {
   recordSend,
   recordDecision,
   recentDaily,
-  pruneDaily,
 } from "./metrics";
 import type * as DTO from "../generated/contracts";
 import type {
@@ -44,11 +43,12 @@ import {
 } from "../domain/decision-reason";
 import {
   CandidateBuilder,
+  steadySetting,
   comfortRequired,
   rulesOnly,
   rulePolicy,
 } from "../domain/candidates";
-import { predict, intervention } from "../domain/prediction";
+import { predict } from "../domain/prediction";
 import { sleepWindow } from "../domain/time";
 import { detectEvents, emptyEvents } from "../domain/events";
 import { Repository, type Runtime } from "./repository";
@@ -118,6 +118,12 @@ export class HomeService {
     }
     if (r.collection && r.collection.expiresAt <= now) r.collection = null;
     if (r.inference && r.inference.expiresAt <= now) r.inference = null;
+    if (
+      r.sensorHealthy &&
+      (!r.lastSensorFetchAt ||
+        now - Date.parse(r.lastSensorFetchAt) > 5 * MINUTE)
+    )
+      r.sensorHealthy = false;
     r.daily.reservedCostMicroUsd ??= 0;
     const date = iso(now).slice(0, 10);
     if (r.daily.dateUtc !== date)
@@ -545,12 +551,16 @@ export class HomeService {
       commandGeneration: r.commandGeneration,
     };
     this.repo.insertCommand(scope, digest, c);
-    recordSend(this.repo, {
-      now: this.now(),
-      policy: this.optimizerMode(),
-      duringSleep,
-      manual: source === "manual",
-    });
+    recordSend(
+      this.repo,
+      {
+        now: this.now(),
+        policy: this.optimizerMode(),
+        duringSleep,
+        manual: source === "manual",
+      },
+      r,
+    );
     this.repo.saveRequest(scope, digest, c, c.preparedAt);
     r.activeCommandId = c.commandId;
     r.commandLeaseUntil = this.now() + 15000;
@@ -698,7 +708,12 @@ export class HomeService {
       return response;
     });
   }
-  private candidateInput(r: Runtime, dwellMinutes: number, trend: Trend) {
+  private candidateInput(
+    r: Runtime,
+    dwellMinutes: number,
+    trend: Trend,
+    history: DTO.SensorReading[],
+  ) {
     const settings = this.repo.settings().values,
       effective = this.repo.stateCommand(),
       uncertain =
@@ -706,91 +721,117 @@ export class HomeService {
         effective?.result === "outcome_unknown",
       last = uncertain ? this.repo.stateCommand(true) : effective,
       now = this.now();
+    const sleep = sleepWindow(now, settings).active;
     const band =
-      settings.comfortBands[settings.season][
-        sleepWindow(now, settings).active ? "sleep" : "day"
-      ];
-    let reassertNeeded = false;
-    if (
-      last?.result === "api_accepted" &&
-      last.desiredState.mode === settings.season &&
-      last.desiredState.power === "on" &&
-      last.dispatchedAt &&
-      now - Date.parse(last.dispatchedAt) >= 10 * MINUTE
-    ) {
-      const after = this.repo.sensorHistory(now - 6 * MINUTE, now);
-      const first = after[0],
-        latest = after.at(-1);
-      reassertNeeded =
-        !!first &&
-        !!latest &&
-        Date.parse(latest.fetchedAt) - Date.parse(first.fetchedAt) >=
-          5 * MINUTE &&
-        after.every(
-          (v, i) =>
-            v.quality !== "invalid" &&
-            (!i ||
-              Date.parse(v.fetchedAt) - Date.parse(after[i - 1]!.fetchedAt) <=
-                1.5 * MINUTE) &&
-            (settings.season === "heat"
-              ? v.temperatureC < band.minC
-              : v.temperatureC > band.maxC),
-        );
-    }
+      settings.comfortBands[settings.season][sleep ? "sleep" : "day"];
+    // Allow delivery jitter and two missed readings around a nominal 15-minute window.
+    const after = history.filter(
+      (v) => Date.parse(v.fetchedAt) >= now - 17 * MINUTE,
+    );
+    const first = after[0],
+      latest = after.at(-1);
+    const recovery =
+      first &&
+      latest &&
+      Date.parse(latest.fetchedAt) - Date.parse(first.fetchedAt) >=
+        13 * MINUTE &&
+      after.every(
+        (v, i) =>
+          v.quality !== "invalid" &&
+          (!i ||
+            Date.parse(v.fetchedAt) - Date.parse(after[i - 1]!.fetchedAt) <=
+              3.5 * MINUTE),
+      )
+        ? (latest.temperatureC - first.temperatureC) *
+          (settings.season === "heat" ? 1 : -1)
+        : Infinity;
     const sensor = this.repo.latestSensor();
-    const projector = createProjector(loadThermalModel(this.repo), {
+    const model = loadThermalModel(this.repo);
+    const projector = createProjector(model, {
       indoorC: sensor?.temperatureC ?? NaN,
       outdoorAt: createOutdoorAt(this.freshWeather(), now),
       band,
       capability: this.capability(),
     });
-    const recovery = this.repo.storage.sql
-      .exec<{ at: string }>(
-        "SELECT c.at FROM commands c JOIN decisions d ON d.id=json_extract(c.data_json,'$.decisionId') WHERE c.at>? AND c.status='api_accepted' AND json_extract(d.input_snapshot,'$.chosenCandidate.basis') IN ('need','predictive') AND json_extract(d.input_snapshot,'$.chosenCandidate.id') IN ('on','stronger') ORDER BY c.at DESC LIMIT 1",
-        iso(now - 60 * MINUTE),
-      )
-      .toArray()[0];
     const optional = this.repo.storage.sql
       .exec<{ at: string }>(
-        "SELECT c.at FROM commands c JOIN decisions d ON d.id=json_extract(c.data_json,'$.decisionId') WHERE c.at>? AND c.status IN ('api_accepted','issuing','outcome_unknown') AND json_extract(d.input_snapshot,'$.isSleep')=1 AND json_extract(d.input_snapshot,'$.chosenCandidate.basis') IN ('predictive','energy') ORDER BY c.at DESC",
+        "SELECT json_extract(c.data_json,'$.dispatchedAt') AS at FROM commands c JOIN decisions d ON d.id=json_extract(c.data_json,'$.decisionId') WHERE c.at>? AND json_extract(c.data_json,'$.dispatchedAt')>? AND c.status IN ('api_accepted','issuing','outcome_unknown','failed_definite') AND json_extract(d.input_snapshot,'$.chosenCandidate.basis') IN ('predictive','energy') ORDER BY c.generation DESC LIMIT 1",
+        iso(now - 62 * MINUTE),
         iso(now - 60 * MINUTE),
       )
-      .toArray();
-    const previousSetting = this.repo.storage.sql
-      .exec<{ data_json: string }>(
-        "SELECT data_json FROM commands WHERE status='api_accepted' AND json_extract(data_json,'$.desiredState.power')='on' AND json_extract(data_json,'$.desiredState.mode')=? ORDER BY at DESC LIMIT 1",
-        settings.season,
+      .toArray()[0];
+    const manual = this.repo.storage.sql
+      .exec<{ at: string }>(
+        "SELECT json_extract(data_json,'$.dispatchedAt') AS at FROM commands WHERE at>? AND json_extract(data_json,'$.dispatchedAt')>? AND status IN ('api_accepted','issuing','outcome_unknown','failed_definite') AND json_extract(data_json,'$.source')='manual' ORDER BY generation DESC LIMIT 1",
+        iso(now - 122 * MINUTE),
+        iso(now - 120 * MINUTE),
       )
       .toArray()[0];
-    const previousOpposite =
-      last &&
-      this.repo.storage.sql
-        .exec<{ at: string }>(
-          "SELECT at FROM commands WHERE status='api_accepted' AND json_extract(data_json,'$.desiredState.power')<>? ORDER BY at DESC LIMIT 1",
-          last.desiredState.power,
-        )
-        .toArray()[0];
-    const powerChange =
-      last &&
-      this.repo.storage.sql
-        .exec<{ at: string }>(
-          "SELECT at FROM commands WHERE status='api_accepted' AND at>? AND json_extract(data_json,'$.desiredState.power')=? ORDER BY at LIMIT 1",
-          previousOpposite?.at ?? "",
-          last.desiredState.power,
-        )
-        .toArray()[0];
+    const automaticOff = this.repo.storage.sql
+      .exec<{ at: string }>(
+        "SELECT json_extract(data_json,'$.dispatchedAt') AS at FROM commands WHERE at>? AND json_extract(data_json,'$.dispatchedAt')>? AND status IN ('api_accepted','issuing','outcome_unknown','failed_definite') AND json_extract(data_json,'$.source')='automatic' AND json_extract(data_json,'$.desiredState.power')='off' ORDER BY generation DESC LIMIT 1",
+        iso(now - 362 * MINUTE),
+        iso(now - 360 * MINUTE),
+      )
+      .toArray()[0];
+    // Include one preceding acceptance to distinguish a setting change from a power change.
+    const cutoff = iso(now - 122 * MINUTE);
+    // The IN predicate matches the partial commands_state index.
+    let powerChange = last;
+    if (last && last.preparedAt > cutoff) {
+      const recent = this.repo.storage.sql.exec<{ data_json: string }>(
+        `SELECT data_json FROM commands
+         WHERE status IN ('api_accepted','issuing','outcome_unknown') AND status='api_accepted'
+           AND at>=COALESCE((
+             SELECT at FROM commands WHERE at<=? AND status IN ('api_accepted','issuing','outcome_unknown')
+               AND status='api_accepted' ORDER BY at DESC,generation DESC LIMIT 1
+           ),?)
+         ORDER BY at DESC,generation DESC`,
+        cutoff,
+        cutoff,
+      );
+      for (const row of recent) {
+        const command = JSON.parse(row.data_json) as DTO.CommandRecord;
+        if (command.desiredState.power !== last.desiredState.power) break;
+        powerChange = command;
+      }
+    }
+    const bandKey = canonical({ season: settings.season, band, sleep });
+    const bandChanged = r.lastOptimizerBand !== bandKey;
+    const steadyOffsetC =
+      model?.steadyOffsetsC?.[settings.season] ??
+      (settings.season === "heat" ? 1 : -1);
+    // Also acknowledge a band crossed during inference if its setting already applies.
+    if (
+      bandChanged &&
+      !uncertain &&
+      (!last ||
+        last.desiredState.power !== "on" ||
+        last.desiredState.setpointC ===
+          steadySetting(
+            settings.season,
+            band,
+            this.capability(),
+            steadyOffsetC,
+          ))
+    )
+      r.lastOptimizerBand = bandKey;
     return {
       projector,
-      isSleep: sleepWindow(now, settings).active,
-      sleepOptionalCommandsLastHour: optional.length,
-      sleepOptionalResumeAt: optional[0]
-        ? Date.parse(optional[0].at) + 60 * MINUTE
+      isSleep: sleep,
+      sleepOptionalCommandsLastHour: optional ? 1 : 0,
+      sleepOptionalResumeAt: optional
+        ? Date.parse(optional.at) + 60 * MINUTE
         : null,
-      powerChangedAt: powerChange ? Date.parse(powerChange.at) : null,
-      lastSameModeSetpointC: previousSetting
-        ? (JSON.parse(previousSetting.data_json) as DTO.CommandRecord)
-            .desiredState.setpointC
+      lastOptionalAt: optional ? Date.parse(optional.at) : null,
+      lastManualAt: manual ? Date.parse(manual.at) : null,
+      lastAutomaticOffAt: automaticOff ? Date.parse(automaticOff.at) : null,
+      steadyOffsetC,
+      bandChanged,
+      powerChangedAt: powerChange?.dispatchedAt
+        ? Date.parse(powerChange.dispatchedAt)
         : null,
+      powerChangeAutomatic: powerChange?.source === "automatic",
       optionalLimitResumeAt: this.repo.commandLimitResumeAt(
         now - 60 * MINUTE,
         undefined,
@@ -800,23 +841,24 @@ export class HomeService {
       allowed: permission(r.presence, this.now()).allowed,
       paused: r.control.paused,
       monitor: r.control.mode === "monitor",
-      sensor: this.repo.latestSensor(),
+      sensor,
       sensorUsable:
         r.sensorHealthy && this.env.SENSOR_LATENCY_VERIFIED === "true",
       settings,
-      reassertNeeded,
+      reassertNeeded: recovery < 0.2 - 1e-9,
+      rapidLoss:
+        recovery <= -0.5 + 1e-9 &&
+        r.reassertion?.needSince !== r.events.temperatureSince,
+      settingSince:
+        r.reassertion && r.reassertion.generation === last?.commandGeneration
+          ? r.reassertion.since
+          : null,
       capability: this.capability(),
       lastCommand: last,
       lastAttempt: r.lastCommand,
       uncertain,
-      recoveryUntil: recovery ? Date.parse(recovery.at) + 60 * MINUTE : null,
       commandsLastHour: this.repo.commandsSince(this.now() - 60 * MINUTE),
-      offCommandsLastHour: this.repo.commandsSince(now - 60 * MINUTE, "off"),
       onLimitResumeAt: this.repo.commandLimitResumeAt(now - 60 * MINUTE),
-      offLimitResumeAt: this.repo.commandLimitResumeAt(
-        now - 60 * MINUTE,
-        "off",
-      ),
       dwellMinutes,
       trend,
     };
@@ -919,28 +961,12 @@ export class HomeService {
   async tick(scheduledTime: number): Promise<void> {
     const now = this.now(),
       slot = Math.floor(scheduledTime / MINUTE),
-      tickId = id();
+      tickId = "tick_failure:" + slot;
     // A delayed Cron does current work; it never replays all missed minutes or commands.
     if (scheduledTime > now + MINUTE || now - scheduledTime > 2 * MINUTE)
       return;
-    const claimed = this.repo.mutate((r) => {
-      this.reconcile(r, now);
-      if (!this.repo.job(tickId, "tick:" + slot, "tick", { scheduledTime }))
-        return false;
-      this.repo.setJob(tickId, "running", now + 90000);
-      r.lastTickAt = iso(now);
-      return true;
-    });
-    if (!claimed) return;
     try {
-      await this.collect(slot);
-      try {
-        this.recordForecasts();
-      } catch {
-        this.repo.job(id(), "forecast_failure:" + slot, "diagnostic", {
-          code: "forecast_failed",
-        });
-      }
+      if (!(await this.collect(slot))) return;
       // Independent jobs have separate boundaries. Core decision/command DB failures still escape.
       try {
         await this.notifications();
@@ -971,35 +997,38 @@ export class HomeService {
         const settings = this.repo.settings().values,
           sensor = this.repo.latestSensor();
         const estimated = this.repo.stateCommand();
-        recordMinute(this.repo, {
-          now,
-          policy: this.optimizerMode(),
-          automationPermitted:
-            permission(r.presence, now).allowed &&
-            !r.control.paused &&
-            r.control.mode === "auto" &&
-            r.control.actuationArmed &&
-            this.capability().verified &&
-            this.env.SENSOR_LATENCY_VERIFIED === "true",
-          temperatureC:
-            sensor &&
-            r.sensorHealthy &&
-            sensor.quality !== "invalid" &&
-            now - Date.parse(sensor.fetchedAt) <= 5 * MINUTE &&
-            Date.parse(sensor.fetchedAt) <= now + 5000
-              ? sensor.temperatureC
-              : null,
-          band: settings.comfortBands[settings.season][
-            sleepWindow(now, settings).active ? "sleep" : "day"
-          ],
-          estimatedAc:
-            estimated?.result === "api_accepted"
-              ? estimated.desiredState
-              : null,
-          outdoorC: this.freshWeather()?.temperatureC ?? null,
-        });
+        recordMinute(
+          this.repo,
+          {
+            now,
+            policy: this.optimizerMode(),
+            automationPermitted:
+              permission(r.presence, now).allowed &&
+              !r.control.paused &&
+              r.control.mode === "auto" &&
+              r.control.actuationArmed &&
+              this.capability().verified &&
+              this.env.SENSOR_LATENCY_VERIFIED === "true",
+            temperatureC:
+              sensor &&
+              r.sensorHealthy &&
+              sensor.quality !== "invalid" &&
+              now - Date.parse(sensor.fetchedAt) <= 5 * MINUTE &&
+              Date.parse(sensor.fetchedAt) <= now + 5000
+                ? sensor.temperatureC
+                : null,
+            band: settings.comfortBands[settings.season][
+              sleepWindow(now, settings).active ? "sleep" : "day"
+            ],
+            estimatedAc:
+              estimated?.result === "api_accepted"
+                ? estimated.desiredState
+                : null,
+            outdoorC: this.freshWeather()?.temperatureC ?? null,
+          },
+          r,
+        );
         r.lastControlMetricsMinute = minute;
-        pruneDaily(this.repo, now);
       });
       await this.evaluateDue();
       try {
@@ -1009,15 +1038,21 @@ export class HomeService {
           code: "cleanup_failed",
         });
       }
-      this.repo.setJob(tickId, "completed");
     } catch {
-      this.repo.setJob(tickId, "failed");
+      this.repo.job(id(), tickId, "diagnostic", {
+        code: "tick_failed",
+        scheduledTime,
+      });
     }
   }
-  private async collect(slot: number): Promise<void> {
+  private async collect(slot: number): Promise<boolean> {
     const claim = this.repo.mutate((r) => {
       this.reconcile(r, this.now());
-      if (r.collection || slot <= r.lastCollectedSlot) return null;
+      if (slot <= (r.lastTickSlot ?? -1)) return null;
+      r.lastTickSlot = slot;
+      r.lastTickAt = iso(this.now());
+      // Persist the tick slot and collection fence together before external reads.
+      if (r.collection || slot <= r.lastCollectedSlot) return false;
       const lease = {
         ownerRunId: id(),
         expiresAt: this.now() + 15000,
@@ -1032,7 +1067,8 @@ export class HomeService {
           this.now() - Date.parse(r.lastWeatherAt) >= 15 * MINUTE,
       };
     });
-    if (!claim) return;
+    if (claim === null) return false;
+    if (claim === false) return true;
     const results = await Promise.allSettled([
       deadline(5000, (s) => this.ports.sensor.read(s)),
       claim.weather
@@ -1070,7 +1106,6 @@ export class HomeService {
           r.sensorHealthy = s.quality !== "invalid";
         }
       } else {
-        r.sensorHealthy = false;
         const reason = sensorFailureReason(sensor.reason),
           at = iso(this.now());
         if (reason === "rpc_error")
@@ -1087,8 +1122,16 @@ export class HomeService {
         });
         failure.reason = reason;
         failure.count++;
-        r.events.temperatureSince = null;
-        r.events.temperatureSide = null;
+        const latest = this.repo.latestSensor();
+        r.sensorHealthy =
+          !!latest &&
+          latest.quality !== "invalid" &&
+          failure.count < 3 &&
+          this.now() - Date.parse(latest.fetchedAt) <= 5 * MINUTE;
+        if (!r.sensorHealthy) {
+          r.events.temperatureSince = null;
+          r.events.temperatureSide = null;
+        }
       }
       if (
         weather.status === "fulfilled" &&
@@ -1117,6 +1160,7 @@ export class HomeService {
           at: iso(this.now()),
         });
     });
+    return true;
   }
   private async evaluateDue(): Promise<void> {
     const claim = this.repo.mutate((r) => {
@@ -1159,17 +1203,11 @@ export class HomeService {
         status: model?.status ?? "learning",
         readyModes: model?.readyModes ?? [],
       });
-      const bandKey = canonical({
-        season: values.season,
-        band: evidence.band,
-        sleep: sleepWindow(now, values).active,
-      });
-      if (r.lastOptimizerBand !== bandKey) events.triggers.push("band_changed");
+      const input = this.candidateInput(r, events.dwellMinutes, trend, history);
+      if (input.bandChanged) events.triggers.push("band_changed");
       if (r.lastOptimizerModelStatus !== modelStatus)
         events.triggers.push("model_changed");
-      r.lastOptimizerBand = bandKey;
       r.lastOptimizerModelStatus = modelStatus;
-      const input = this.candidateInput(r, events.dwellMinutes, trend);
       const trendCandidates = CandidateBuilder(input);
       if (
         trend.status !== "insufficient" &&
@@ -1202,7 +1240,12 @@ export class HomeService {
         )
       )
         r.optimizerAiPending = true;
-      if (!events.triggers.length && !r.optimizerAiPending) return null;
+      if (
+        !events.triggers.length &&
+        !r.optimizerAiPending &&
+        !comfortRequired(trendCandidates)
+      )
+        return null;
       for (const job of jobs) this.repo.setJob(job.id, "completed");
       const recent =
         r.lastDecisionAt &&
@@ -1270,7 +1313,7 @@ export class HomeService {
             "skipped",
             {},
           );
-          recordDecision(this.repo, { now, comparison, aiUsed: false });
+          recordDecision(this.repo, { now, comparison, aiUsed: false }, r);
         }
         if (gate !== "cooldown") r.lastNoAiSkip = state;
         this.repo.job(
@@ -1292,7 +1335,7 @@ export class HomeService {
         optional &&
         mode === "ai" &&
         (!r.optimizerAiPending ||
-          (r.lastAiAt !== undefined && now - r.lastAiAt < 20 * MINUTE))
+          (r.lastAiAt !== undefined && now - r.lastAiAt < 60 * MINUTE))
       )
         return null;
       let aiAllowed =
@@ -1415,7 +1458,7 @@ export class HomeService {
             ? Date.parse(r.lastCommand.dispatchedAt)
             : null,
         );
-      const input = this.candidateInput(r, claim.dwell, trend);
+      const input = this.candidateInput(r, claim.dwell, trend, history);
       const candidates = CandidateBuilder(input);
       const selected = claim.candidates.find(
         (c) => c.id === decision.candidateId,
@@ -1491,11 +1534,15 @@ export class HomeService {
           valid ? "validated" : "cancelled",
           r.daily,
         );
-        recordDecision(this.repo, {
-          now: this.now(),
-          comparison,
-          aiUsed: provider.provider !== "rules",
-        });
+        recordDecision(
+          this.repo,
+          {
+            now: this.now(),
+            comparison,
+            aiUsed: provider.provider !== "rules",
+          },
+          r,
+        );
       }
       if (noAiSkip) r.lastNoAiSkip = state;
       else delete r.lastNoAiSkip;
@@ -1510,7 +1557,7 @@ export class HomeService {
         !selected.desired
       )
         return null;
-      return this.reserve(
+      const reserved = this.reserve(
         r,
         selected.desired,
         "automatic",
@@ -1521,150 +1568,26 @@ export class HomeService {
         decisionId,
         input.isSleep,
       );
+      // A resend starts a new send interval, but does not reset time at the bound.
+      if (
+        selected.id === "on" &&
+        !input.uncertain &&
+        input.lastCommand?.desiredState.power === "on" &&
+        input.lastCommand.desiredState.mode === selected.desired.mode
+      ) {
+        r.reassertion = {
+          generation: reserved.commandGeneration,
+          since:
+            input.settingSince ??
+            Date.parse(
+              input.lastCommand.dispatchedAt ?? input.lastCommand.preparedAt,
+            ),
+          needSince: r.events.temperatureSince,
+        };
+      }
+      return reserved;
     });
     if (command) await this.dispatch(command);
-  }
-  private recordForecasts(): void {
-    this.repo.atomic(() => {
-      const now = this.now(),
-        r = this.repo.runtime(),
-        sensor = this.repo.latestSensor();
-      if (!sensor || !r.sensorHealthy) return;
-      const due = this.repo.storage.sql
-        .exec<{ id: string; data_json: string; baseline_c: number }>(
-          "SELECT id,data_json,baseline_c FROM forecasts WHERE evaluated_at IS NULL AND due_at BETWEEN ? AND ? ORDER BY due_at LIMIT 20",
-          iso(now - 2 * MINUTE),
-          iso(now),
-        )
-        .toArray();
-      for (const row of due) {
-        const f = JSON.parse(row.data_json) as DTO.Forecast;
-
-        f.intervened = intervention(
-          f.commandGeneration,
-          r.commandGeneration,
-          false,
-        );
-        f.evaluatedAt = iso(now);
-        this.repo.storage.sql.exec(
-          "UPDATE forecasts SET data_json=?,actual_c=?,evaluated_at=? WHERE id=?",
-          JSON.stringify(f),
-          sensor.temperatureC,
-          f.evaluatedAt,
-          f.id,
-        );
-      }
-      const night = sleepWindow(now, this.repo.settings().values);
-      const heuristic = predict(
-        this.repo.sensorHistory(now - 30 * MINUTE, now),
-        now,
-        r.lastCommand?.dispatchedAt
-          ? Date.parse(r.lastCommand.dispatchedAt)
-          : null,
-      );
-      for (const horizon of [15, 30] as const) {
-        const trend = heuristic;
-        // Sample one issue per quarter hour for bounded daily training.
-        const nightId =
-          horizon === 30 && night.active && Math.floor(now / MINUTE) % 15 === 0
-            ? night.nightId
-            : null;
-        const forecastId =
-          "forecast_" + Math.floor(now / MINUTE) + "_" + horizon;
-        const temperature =
-          trend.prediction30C ??
-          (trend.status === "insufficient"
-            ? null
-            : Math.max(
-                -50,
-                Math.min(
-                  60,
-                  sensor.temperatureC +
-                    Math.max(-2, Math.min(2, trend.slopeCPerMinute * horizon)),
-                ),
-              ));
-        const f: DTO.Forecast = {
-          id: forecastId,
-          issuedAt: iso(now),
-          dueAt: iso(now + horizon * MINUTE),
-          horizonMinutes: horizon,
-          kind: "trend_continuation",
-          status: trend.status,
-          temperatureC: temperature,
-          intervalC: trend.intervalC,
-          commandGeneration: r.commandGeneration,
-          controlRevision: r.revision,
-          intervened: false,
-          evaluatedAt: null,
-        };
-        this.repo.storage.sql.exec(
-          "INSERT OR IGNORE INTO forecasts(id,at,due_at,data_json,input_snapshot,baseline_c) VALUES(?,?,?,?,?,?)",
-          f.id,
-          f.issuedAt,
-          f.dueAt,
-          JSON.stringify(f),
-          JSON.stringify({
-            nightId,
-            sensor,
-            weather: r.lastWeatherAt ? this.repo.latestWeather() : null,
-            trend,
-          }),
-          sensor.temperatureC,
-        );
-      }
-      if (r.lastMetricsSlot === Math.floor(now / (15 * MINUTE))) return;
-      r.lastMetricsSlot = Math.floor(now / (15 * MINUTE));
-      this.repo.save(r);
-      // Separate intervened/unintervened metrics. Training/promotion never consumes unknown OFF labels.
-      for (const horizon of [15, 30] as const)
-        for (const cls of ["intervened", "unintervened"] as const) {
-          const rows = this.repo.storage.sql
-            .exec<{ data_json: string; actual_c: number; baseline_c: number }>(
-              "SELECT data_json,actual_c,baseline_c FROM forecasts WHERE evaluated_at IS NOT NULL AND actual_c IS NOT NULL AND baseline_c IS NOT NULL AND at>=? AND json_extract(data_json,'$.horizonMinutes')=? AND json_extract(data_json,'$.intervened')=? ORDER BY at DESC LIMIT 1000",
-              iso(now - 7 * 86400000),
-              horizon,
-              cls === "intervened" ? 1 : 0,
-            )
-            .toArray()
-            .filter(
-              (row) =>
-                (JSON.parse(row.data_json) as DTO.Forecast).temperatureC !==
-                null,
-            );
-          const errors = rows
-              .map((row) =>
-                Math.abs(
-                  row.actual_c -
-                    (JSON.parse(row.data_json) as DTO.Forecast).temperatureC!,
-                ),
-              )
-              .sort((a, b) => a - b),
-            n = rows.length;
-          const metrics: DTO.ForecastMetrics = {
-            horizonMinutes: horizon,
-            kind: "trend_continuation",
-            windowFrom: iso(now - 7 * 86400000),
-            windowTo: iso(now),
-            interventionClass: cls,
-            sampleCount: n,
-            baselineMaeC: n
-              ? rows.reduce(
-                  (sum, v) => sum + Math.abs(v.actual_c - v.baseline_c),
-                  0,
-                ) / n
-              : null,
-            modelMaeC: n ? errors.reduce((a, b) => a + b, 0) / n : null,
-            errorP90C: n ? errors[Math.ceil(n * 0.9) - 1]! : null,
-            calibrationVersion: null,
-          };
-          this.repo.put(
-            "forecast_metrics",
-            horizon + "_" + cls,
-            iso(now),
-            metrics,
-          );
-        }
-    });
   }
   private insertNotification(
     episode: string,

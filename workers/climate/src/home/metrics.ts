@@ -4,7 +4,7 @@ import type {
   PolicyComparison,
 } from "../domain/optimizer-types";
 import type { DesiredAcState } from "../generated/contracts";
-import type { Repository } from "./repository";
+import type { Repository, Runtime } from "./repository";
 
 const DAY = 86_400_000;
 const JST = 9 * 3_600_000;
@@ -123,31 +123,67 @@ function updateDaily(
   now: number,
   policy: OptimizerMode,
   aggregate: (daily: DailyControlMetrics) => DailyControlMetrics,
+  flush: boolean,
+  runtime?: Runtime,
 ): DailyControlMetrics {
-  return repo.atomic(() => {
-    const id = `daily:${dateLocal(now)}`;
-    const row = repo.storage.sql
-      .exec<{ data_json: string }>(
-        "SELECT data_json FROM optimizer_state WHERE id=?",
-        id,
-      )
-      .toArray()[0];
-    const next = aggregate(
-      row
-        ? (JSON.parse(row.data_json) as DailyControlMetrics)
-        : emptyDaily(now, policy),
-    );
-    repo.put("optimizer_state", id, new Date(now).toISOString(), next);
-    return next;
-  });
+  const update = (r: Runtime) => {
+    const date = dateLocal(now);
+    const dateChanged =
+      !!r.controlMetrics && r.controlMetrics.daily.dateLocal !== date;
+    const persist = () => {
+      const metrics = r.controlMetrics;
+      if (!metrics?.dirty) return;
+      repo.put(
+        "optimizer_state",
+        `daily:${metrics.daily.dateLocal}`,
+        new Date(now).toISOString(),
+        metrics.daily,
+      );
+      metrics.dirty = false;
+    };
+    if (r.controlMetrics?.daily.dateLocal !== date) {
+      persist();
+      const row = repo.storage.sql
+        .exec<{ data_json: string }>(
+          "SELECT data_json FROM optimizer_state WHERE id=?",
+          `daily:${date}`,
+        )
+        .toArray()[0];
+      r.controlMetrics = {
+        daily: row
+          ? (JSON.parse(row.data_json) as DailyControlMetrics)
+          : emptyDaily(now, policy),
+        flushSlot: Math.floor(now / 900_000),
+        dirty: false,
+      };
+    }
+    const metrics = r.controlMetrics!;
+    metrics.daily = aggregate(metrics.daily);
+    metrics.dirty = true;
+    const slot = Math.floor(now / 900_000);
+    if (flush || dateChanged || metrics.flushSlot !== slot) {
+      persist();
+      metrics.flushSlot = slot;
+    }
+    return metrics.daily;
+  };
+  // Service callers already own a runtime mutation. Never nest a second mutation
+  // whose saved runtime would be overwritten by the outer transaction.
+  return runtime ? update(runtime) : repo.mutate(update);
 }
 
 export function recordMinute(
   repo: Repository,
   input: MinuteMetricsInput,
+  runtime?: Runtime,
 ): DailyControlMetrics {
-  return updateDaily(repo, input.now, input.policy, (daily) =>
-    aggregateMinute(daily, input),
+  return updateDaily(
+    repo,
+    input.now,
+    input.policy,
+    (daily) => aggregateMinute(daily, input),
+    false,
+    runtime,
   );
 }
 
@@ -155,18 +191,30 @@ export function recordMinute(
 export function recordSend(
   repo: Repository,
   input: SendMetricsInput,
+  runtime?: Runtime,
 ): DailyControlMetrics {
-  return updateDaily(repo, input.now, input.policy, (daily) =>
-    aggregateSend(daily, input),
+  return updateDaily(
+    repo,
+    input.now,
+    input.policy,
+    (daily) => aggregateSend(daily, input),
+    true,
+    runtime,
   );
 }
 
 export function recordDecision(
   repo: Repository,
   input: DecisionMetricsInput,
+  runtime?: Runtime,
 ): DailyControlMetrics {
-  return updateDaily(repo, input.now, input.comparison.policy, (daily) =>
-    aggregateDecision(daily, input),
+  return updateDaily(
+    repo,
+    input.now,
+    input.comparison.policy,
+    (daily) => aggregateDecision(daily, input),
+    true,
+    runtime,
   );
 }
 
@@ -178,7 +226,7 @@ export function recentDaily(
 ): DailyControlMetrics[] {
   if (!Number.isInteger(days) || days < 1 || days > 60)
     throw new RangeError("days must be between 1 and 60");
-  return repo.storage.sql
+  const rows = repo.storage.sql
     .exec<{ data_json: string }>(
       "SELECT data_json FROM optimizer_state WHERE id>=? AND id<=? AND id GLOB 'daily:????-??-??' ORDER BY id DESC LIMIT ?",
       `daily:${dateLocal(now - (days - 1) * DAY)}`,
@@ -187,6 +235,19 @@ export function recentDaily(
     )
     .toArray()
     .map((row) => JSON.parse(row.data_json) as DailyControlMetrics);
+  const pending = repo.runtime().controlMetrics?.daily;
+  if (
+    pending &&
+    pending.dateLocal >= dateLocal(now - (days - 1) * DAY) &&
+    pending.dateLocal <= dateLocal(now)
+  ) {
+    const index = rows.findIndex((row) => row.dateLocal === pending.dateLocal);
+    if (index >= 0) rows[index] = pending;
+    else rows.push(pending);
+  }
+  return rows
+    .sort((a, b) => b.dateLocal.localeCompare(a.dateLocal))
+    .slice(0, days);
 }
 
 /** Keep the current JST date and the preceding 59 dates, without deleting forecast metrics. */
