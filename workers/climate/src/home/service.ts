@@ -20,7 +20,12 @@ import {
   emptyPresence,
   grantSleep,
 } from "../domain/presence";
-import { CandidateBuilder } from "../domain/candidates";
+import { displayedDecisionReason } from "../domain/decision-reason";
+import {
+  CandidateBuilder,
+  comfortRequired,
+  rulesOnly,
+} from "../domain/candidates";
 import { predict, intervention } from "../domain/prediction";
 import { sleepWindow } from "../domain/time";
 import { detectEvents, emptyEvents } from "../domain/events";
@@ -989,7 +994,22 @@ export class HomeService {
         permission(r.presence, now).allowed &&
         !r.control.paused &&
         r.control.mode !== "monitor";
-      if (recent || !permitted) {
+      // A new observed comfort need must not wait for a preceding hold decision.
+      // CandidateBuilder still enforces all command intervals and limits.
+      const blockedByRecent = recent && !comfortRequired(trendCandidates);
+      const skipState = canonical({
+        control: r.control,
+        allowed: permission(r.presence, now).allowed,
+        presence: r.presence.state.observedState,
+        season: values.season,
+        band: evidence.band,
+        side: r.events.temperatureSide,
+        sensorUsable: this.candidateInput(r, events.dwellMinutes, trend)
+          .sensorUsable,
+        capability: this.capability(),
+        commandGeneration: r.commandGeneration,
+      });
+      if (blockedByRecent || !permitted) {
         const gate = r.control.paused
           ? "paused"
           : r.control.mode === "monitor"
@@ -1003,24 +1023,27 @@ export class HomeService {
           permission: "在宅を確認できないため見送りました。",
           cooldown: "前回の判断から10分以内のため見送りました。",
         };
-        this.repo.decision(
-          {
-            decisionId: id(),
-            at: iso(now),
-            provider: "rules",
-            reasonCode: "insufficient_data",
-            reasonJa: reasons[gate],
-            action: "hold",
-            controlRevision: r.revision,
-            ...evidence,
-            gate,
-            executable: false,
-          },
-          { triggers: events.triggers },
-          null,
-          "skipped",
-          {},
-        );
+        const state = canonical({ skipState, gate, action: "hold" });
+        if (gate !== "cooldown" && r.lastNoAiSkip !== state)
+          this.repo.decision(
+            {
+              decisionId: id(),
+              at: iso(now),
+              provider: "rules",
+              reasonCode: "insufficient_data",
+              reasonJa: reasons[gate],
+              action: "hold",
+              controlRevision: r.revision,
+              ...evidence,
+              gate,
+              executable: false,
+            },
+            { triggers: events.triggers },
+            null,
+            "skipped",
+            {},
+          );
+        if (gate !== "cooldown") r.lastNoAiSkip = state;
         this.repo.job(
           id(),
           "review:" + reviewSlot + ":" + r.revision,
@@ -1033,7 +1056,8 @@ export class HomeService {
         );
         return null;
       }
-      const aiAllowed = r.daily.decisionCycles < 100;
+      const aiAllowed =
+        !rulesOnly(trendCandidates) && r.daily.decisionCycles < 100;
       if (aiAllowed) r.daily.decisionCycles++;
       const lease = {
         ownerRunId: id(),
@@ -1073,6 +1097,7 @@ export class HomeService {
         aiAllowed,
         evidence,
         dwell: events.dwellMinutes,
+        skipState,
       };
     });
     if (!claim) return;
@@ -1147,26 +1172,37 @@ export class HomeService {
               ? "busy"
               : "validated";
       const decisionId = id();
-      this.repo.decision(
-        {
-          decisionId,
-          at: iso(this.now()),
-          provider: provider.provider,
-          ...claim.evidence,
-          gate,
-          executable: gate === "validated" && selected.action !== "hold",
-          reasonCode: valid ? decision.reasonCode : "insufficient_data",
-          reasonJa: valid
-            ? decision.reasonJa
-            : "判断中に実行条件を確認できなくなったため見送りました。",
-          action: valid ? selected.action : "hold",
-          controlRevision: r.revision,
-        },
-        claim.context,
-        provider.model,
-        valid ? "validated" : "cancelled",
-        r.daily,
-      );
+      const noAiSkip =
+        !provider.attempted &&
+        (gate !== "validated" || selected.action === "hold");
+      const state = canonical({
+        skipState: claim.skipState,
+        gate,
+        action: valid ? selected.action : "hold",
+      });
+      if (!noAiSkip || r.lastNoAiSkip !== state)
+        this.repo.decision(
+          {
+            decisionId,
+            at: iso(this.now()),
+            provider: provider.provider,
+            ...claim.evidence,
+            gate,
+            executable: gate === "validated" && selected.action !== "hold",
+            reasonCode: valid ? decision.reasonCode : "insufficient_data",
+            reasonJa: valid
+              ? decision.reasonJa
+              : "判断中に実行条件を確認できなくなったため見送りました。",
+            action: valid ? selected.action : "hold",
+            controlRevision: r.revision,
+          },
+          claim.context,
+          provider.model,
+          valid ? "validated" : "cancelled",
+          r.daily,
+        );
+      if (noAiSkip) r.lastNoAiSkip = state;
+      else delete r.lastNoAiSkip;
       if (leaseValid) {
         r.lastDecisionProvider = provider.provider;
         r.lastDecisionAt = iso(this.now());
@@ -1693,6 +1729,8 @@ export class HomeService {
           type: v.kind,
           data: JSON.parse(v.data_json),
         } as DTO.EventsItem;
+        if (item.type === "decision")
+          item.data.reasonJa = displayedDecisionReason(item.data);
         // Older records contain diagnostic codes or the former app name.
         if (item.type === "notification") {
           if (item.data.kind === "dependency_failure")

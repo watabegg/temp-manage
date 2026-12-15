@@ -37,6 +37,7 @@ export type Runtime = {
   lastDecisionAt: string | null;
   lastDecisionProvider?: DTO.EventsDecision["provider"];
   lastDecisionRevision: number;
+  lastNoAiSkip?: string;
   lastTrainingDay?: number;
   lastMetricsSlot: number;
   lastTestNotificationRequestAt: number;

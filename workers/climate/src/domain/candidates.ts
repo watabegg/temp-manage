@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { MINUTE } from "./types";
 import { sleepWindow } from "./time";
+import { decisionReasonTemplate } from "./decision-reason";
 export type CandidateInput = {
   now: number;
   allowed: boolean;
@@ -71,6 +72,8 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
           ? tr.intervalC.minC < band.minC
           : tr.intervalC.maxC > band.maxC)));
   const energy =
+    !need &&
+    !excess &&
     tr.kind === "off_response" &&
     tr.status === "calibrated" &&
     tr.confirmedOff &&
@@ -123,18 +126,32 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     id: action,
     action,
     desired: { power, mode: season, setpointC: setpoint, fan: "auto" },
+    basis: need
+      ? "need"
+      : excess
+        ? "excess"
+        : predictive
+          ? "predictive"
+          : "energy",
   });
   return candidates;
 }
-export const ruleDecision = (candidates: Candidate[]) => ({
-  candidateId: candidates.at(-1)!.id,
-  reasonCode: (candidates.length > 1
-    ? candidates.at(-1)!.action === "off"
-      ? "energy_opportunity"
-      : "comfort_risk"
-    : "stable") as "energy_opportunity" | "comfort_risk" | "stable",
-  reasonJa:
-    candidates.length > 1
-      ? "温度条件と操作間隔を確認しました。"
-      : "現在の指示を維持します。",
-});
+export const comfortRequired = (candidates: Candidate[]): boolean =>
+  candidates.some((c) => c.basis === "need" || c.basis === "excess");
+export const rulesOnly = (candidates: Candidate[]): boolean =>
+  !candidates.some((c) => c.basis === "predictive" || c.basis === "energy") ||
+  comfortRequired(candidates);
+export const ruleDecision = (candidates: Candidate[]) => {
+  const selected = candidates.at(-1)!;
+  const reasonCode =
+    selected.action === "hold"
+      ? ("stable" as const)
+      : selected.basis === "energy"
+        ? ("energy_opportunity" as const)
+        : ("comfort_risk" as const);
+  return {
+    candidateId: selected.id,
+    reasonCode,
+    reasonJa: decisionReasonTemplate(reasonCode, selected.action),
+  };
+};

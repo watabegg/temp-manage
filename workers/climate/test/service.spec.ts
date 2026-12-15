@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { harness, sync, observation, reading, BASE } from "./harness";
+import {
+  harness,
+  sync,
+  observation,
+  reading,
+  BASE,
+  predictiveChoice,
+} from "./harness";
 import { iso, MINUTE } from "../src/domain/types";
 import { permission } from "../src/domain/presence";
 import { createHomeApp } from "../src/http/router";
@@ -847,6 +854,7 @@ it.each(["heat", "cool"] as const)(
 );
 it.each([true, false])("GAP-019 real usage available=%s", (known) =>
   harness(async (s, p, c, repo) => {
+    predictiveChoice(p, c, repo);
     Object.assign(s.env, {
       OPENAI_API_KEY: "fake",
       OPENAI_OUTPUT_MICRO_USD_PER_MILLION: "2000000",
@@ -939,6 +947,7 @@ it.each(["valid", "overlap", "poor", "intervention", "two nights"])(
 
 it("GAP-009 cancelled inference cannot describe a dispatched action", () =>
   harness(async (s, p, c, repo) => {
+    predictiveChoice(p, c, repo);
     Object.assign(s.env, {
       AI: {
         run: async () => {
@@ -1072,6 +1081,7 @@ it("GAP-011 1001 records resume after throttling; GAP-013 events cursor crosses 
 
 it("GAP-019 late usage cannot consume a new UTC day's reservation", () =>
   harness(async (s, p, c, repo) => {
+    predictiveChoice(p, c, repo);
     Object.assign(s.env, { OPENAI_API_KEY: "fake" });
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       c.now += 86400000;

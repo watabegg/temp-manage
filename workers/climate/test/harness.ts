@@ -5,7 +5,7 @@ import type { Home } from "../src/home/home";
 import type { Env } from "../src/adapters/ports";
 import { HomeService, type Ports } from "../src/home/service";
 import { Repository } from "../src/home/repository";
-import { iso } from "../src/domain/types";
+import { iso, MINUTE } from "../src/domain/types";
 import type {
   PresenceObservation,
   SensorReading,
@@ -110,4 +110,21 @@ export async function harness<T>(
       return fn(service, ports, c, repo);
     },
   );
+}
+
+// A real, optional predictive choice for tests that need an in-flight AI request.
+export function predictiveChoice(
+  p: Ports,
+  c: { now: number },
+  repo: Repository,
+) {
+  for (let minutes = 25; minutes >= 1; minutes--) {
+    const at = c.now - minutes * MINUTE;
+    repo.sensor(Math.floor(at / MINUTE), reading(20.2 + minutes * 0.03, at));
+  }
+  p.sensor.read = vi.fn(async () => reading(20.2, c.now));
+  repo.mutate((r) => {
+    r.events.temperatureSince = null;
+    r.events.temperatureSide = null;
+  });
 }

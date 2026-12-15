@@ -12,7 +12,7 @@ import java.time.Instant
 data class ClimateState(val status: Status? = null, val settings: SettingsResponse? = null,
     val trend:TrendEvents?=null, val awaySeries:SeriesResponse?=null, val series: SeriesResponse? = null, val events: List<EventsItem> = emptyList(), val nextCursor: String? = null,
     val connected: Boolean = false, val busy: Boolean = false, val authRequired: Boolean = false,
-    val uncertainMutation: Boolean = false, val errorCode: String? = null, val notice: Notice? = null,
+    val uncertainMutation: Boolean = false, val errorCode: String? = null, val errorMessage: String? = null, val notice: Notice? = null,
     val updatedAt: String? = null, val seriesUpdatedAt: String? = null, val eventsUpdatedAt: String? = null, val command: CommandRecord? = null, val unresolvedCommands: Int = 0, val sensorFailure: String? = null)
 enum class Notice { ACKNOWLEDGED, REQUEST_QUEUED, FEEDBACK_SAVED, FEEDBACK_LOCAL, HOME_SAVED, EXPORTED }
 fun canSendManual(state: ClimateState, on: Boolean, serverNow: Instant?): Boolean =
@@ -77,7 +77,7 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         db.dao().cache(CacheRow("settings",Wire.encodeToString(settings),now))
         val unresolved=db.dao().unresolved().size
         mutable.update { it.copy(status=status,sensorFailure=sensorFailure,settings=settings,connected=true,authRequired=false,
-            uncertainMutation=false,errorCode=null,updatedAt=now,unresolvedCommands=unresolved) }
+            uncertainMutation=false,errorCode=null,errorMessage=null,updatedAt=now,unresolvedCommands=unresolved) }
     }
     private suspend fun intentTime(): String {
         if(serverNow()==null || !state.value.connected) refreshOrThrow()
@@ -85,17 +85,13 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
     }
     private suspend fun <T> action(block: suspend ()->T): T? {
         if(!mutation.tryLock()) return null // do not queue a second user's intent behind a network call
-        mutable.update { it.copy(busy=true,notice=null,errorCode=null) }
+        mutable.update { it.copy(busy=true,notice=null,errorCode=null,errorMessage=null) }
         return try { block() } catch(e: Exception) { failure(e,true); null }
         finally { mutable.update { it.copy(busy=false) };mutation.unlock() }
     }
     private fun failure(error: Throwable, mutating: Boolean) {
         if(error is CancellationException) throw error
-        val apiError=error as? ApiException
-        mutable.update { it.copy(connected=if(error is IOException) false else it.connected,
-            authRequired=apiError?.status==401 || it.authRequired,
-            uncertainMutation=mutating && apiError==null,
-            errorCode=apiError?.error?.code?.name ?: if(error is IllegalArgumentException) "invalid_request" else "connection_failed") }
+        mutable.update { it.withFailure(error,mutating) }
     }
     suspend fun session(action: String, mode: CommonMode? = null, armed: Boolean = false, until: Instant? = null) = action {
         refreshOrThrow()
@@ -205,11 +201,21 @@ class ClimateRepository(val db: ClimateDb, val api: ClimateApi, val config: Conf
         db.dao().feedback(FeedbackRow(newId(),rating.name,utc(observedAt ?: serverNow() ?: clock.wallNow()),note))
         mutable.update { it.copy(notice=Notice.FEEDBACK_LOCAL) }
     }
-    fun clearNotice() { mutable.update { it.copy(notice=null,errorCode=null) } }
+    fun clearNotice() { mutable.update { it.copy(notice=null,errorCode=null,errorMessage=null) } }
 }
 
 fun List<EventsItem>.withReceipt(ack:JobsReceiptResponse)=map {
     if(it is EventsItem.Notification && it.data.notificationId==ack.notificationId)
         it.copy(data=it.data.copy(status=EventsNotificationStatus.acknowledged,ackAt=ack.ackAt))
     else it
+}
+
+/** An HTTP rejection confirms the request outcome and keeps the server's short reason visible. */
+fun ClimateState.withFailure(error: Throwable, mutating: Boolean): ClimateState {
+    val apiError=error as? ApiException
+    return copy(connected=if(error is IOException && apiError==null) false else connected,
+        authRequired=apiError?.status==401 || authRequired,
+        uncertainMutation=mutating && apiError==null,
+        errorCode=apiError?.error?.code?.name ?: if(error is IllegalArgumentException) "invalid_request" else "connection_failed",
+        errorMessage=apiError?.error?.messageJa?.replace(Regex("[\\r\\n]+")," ")?.trim()?.take(120)?.takeIf { it.isNotEmpty() })
 }

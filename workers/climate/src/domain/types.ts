@@ -57,6 +57,7 @@ export type Candidate = {
   id: string;
   action: "hold" | "off" | "set";
   desired: DTO.DesiredAcState | null;
+  basis?: "need" | "excess" | "predictive" | "energy";
 };
 export type DecisionContext = {
   triggers: string[];

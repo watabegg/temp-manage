@@ -7,7 +7,11 @@ import type {
 import type { CommonHealth } from "../generated/contracts";
 import type { Env } from "./ports";
 import { deadline, boundedJson, object } from "./io";
-import { ruleDecision } from "../domain/candidates";
+import {
+  decisionReasonTemplate,
+  usableJapaneseReason,
+} from "../domain/decision-reason";
+import { ruleDecision, rulesOnly } from "../domain/candidates";
 export type ProviderName = "openai" | "workersAi";
 export type DecisionAccounting = {
   reserve: (provider: ProviderName, maxTokens: number) => boolean;
@@ -38,9 +42,7 @@ export function validateDecision(
       "stable",
       "insufficient_data",
     ].includes(String(d.reasonCode)) ||
-    typeof d.reasonJa !== "string" ||
-    d.reasonJa.length < 1 ||
-    d.reasonJa.length > 500
+    typeof d.reasonJa !== "string"
   )
     throw new Error("invalid_decision");
   return d as Decision;
@@ -75,6 +77,7 @@ const usageNumber = (x: unknown): number | null =>
 export class ProviderChain implements DecisionProvider {
   provider: "openai" | "workers_ai" | "rules" = "rules";
   model: string | null = null;
+  attempted = false;
   constructor(
     private env: Env,
     private accounting: DecisionAccounting,
@@ -84,6 +87,10 @@ export class ProviderChain implements DecisionProvider {
     context: DecisionContext,
     signal: AbortSignal,
   ): Promise<Decision> {
+    this.provider = "rules";
+    this.model = null;
+    this.attempted = false;
+    if (rulesOnly(context.candidates)) return ruleDecision(context.candidates);
     const prompt = JSON.stringify(context);
     if (prompt.length > 16000) return ruleDecision(context.candidates);
     const started = this.clock.now();
@@ -92,6 +99,7 @@ export class ProviderChain implements DecisionProvider {
       this.env.OPENAI_API_KEY &&
       this.accounting.reserve("openai", maxTokens)
     ) {
+      this.attempted = true;
       try {
         const result = await deadline(
           20000,
@@ -158,7 +166,7 @@ export class ProviderChain implements DecisionProvider {
         );
         this.provider = "openai";
         this.model = this.env.OPENAI_MODEL;
-        return result;
+        return this.withReason(result, context);
       } catch (e) {
         this.accounting.failure("openai", e instanceof ProviderError && e.auth);
       }
@@ -168,6 +176,7 @@ export class ProviderChain implements DecisionProvider {
       this.env.AI &&
       this.accounting.reserve("workersAi", maxTokens)
     ) {
+      this.attempted = true;
       try {
         const result = await deadline(
           Math.min(10000, 40000 - (this.clock.now() - started)),
@@ -208,7 +217,7 @@ export class ProviderChain implements DecisionProvider {
         );
         this.provider = "workers_ai";
         this.model = this.env.WORKERS_AI_MODEL;
-        return result;
+        return this.withReason(result, context);
       } catch {
         this.accounting.failure("workersAi", false);
       }
@@ -216,6 +225,18 @@ export class ProviderChain implements DecisionProvider {
     this.provider = "rules";
     this.model = null;
     return validateDecision(ruleDecision(context.candidates), context);
+  }
+  private withReason(decision: Decision, context: DecisionContext): Decision {
+    const action = context.candidates.find(
+      (c) => c.id === decision.candidateId,
+    )!.action;
+    return {
+      ...decision,
+      reasonJa:
+        this.provider === "openai" && usableJapaneseReason(decision.reasonJa)
+          ? decision.reasonJa
+          : decisionReasonTemplate(decision.reasonCode, action),
+    };
   }
 }
 class ProviderError extends Error {

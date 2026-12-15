@@ -113,7 +113,7 @@ class ClimateViewModel(val graph: ClimateGraph): ViewModel() {
                 withContext(Dispatchers.Main){back()}
         }
     }
-    fun command(power: DesiredAcStatePower,setpoint: Double?=null) {viewModelScope.launch(Dispatchers.IO){ repository.command(power,setpoint) }}
+    fun command(power: DesiredAcStatePower,setpoint: Double?=null) {localMessage.value=null;viewModelScope.launch(Dispatchers.IO){ repository.command(power,setpoint) }}
     fun reconcile(commandId: String?=null) {viewModelScope.launch(Dispatchers.IO){
         val target=commandId ?: state.value.command?.takeIf{it.result==CommonCommandResult.outcome_unknown}?.commandId
         if(target!=null)repository.checkCommandResult(target)else repository.reconcileCommands()

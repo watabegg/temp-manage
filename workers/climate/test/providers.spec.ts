@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { ProviderChain, validateDecision } from "../src/adapters/decision";
 import { deadline, DeadlineError } from "../src/adapters/io";
-import { harness, sync, reading } from "./harness";
+import { harness, sync, reading, predictiveChoice } from "./harness";
 import { MINUTE, DEFAULT_SETTINGS } from "../src/domain/types";
 import { insufficient } from "../src/domain/prediction";
 import type { DecisionContext } from "../src/domain/types";
@@ -17,6 +17,7 @@ const context: DecisionContext = {
     {
       id: "set",
       action: "set",
+      basis: "predictive",
       desired: { power: "on", mode: "heat", fan: "auto", setpointC: 22 },
     },
   ],
@@ -46,6 +47,7 @@ describe("inference fencing", () => {
   it("T02 LEAVING during AI rejects unissued ON and OFF", () =>
     harness(
       async (s, p, c, repo) => {
+        predictiveChoice(p, c, repo);
         const deferred = pending<unknown>(),
           run = vi.fn(() => deferred.promise);
         Object.assign(s.env, { AI: { run } });
@@ -62,6 +64,7 @@ describe("inference fencing", () => {
   it("T03 new healthy minute sample does not invalidate same candidate", () =>
     harness(
       async (s, p, c, repo) => {
+        predictiveChoice(p, c, repo);
         const deferred = pending<unknown>(),
           run = vi.fn(() => deferred.promise);
         Object.assign(s.env, { AI: { run } });
@@ -69,7 +72,7 @@ describe("inference fencing", () => {
           tick = s.tick(c.now);
         await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
         c.now += MINUTE;
-        repo.sensor(Math.floor(c.now / MINUTE), reading(19.1, c.now));
+        repo.sensor(Math.floor(c.now / MINUTE), reading(20.19, c.now));
         expect(repo.runtime().revision).toBe(revision);
         deferred.resolve({ response: JSON.stringify(answer) });
         await tick;
@@ -80,6 +83,7 @@ describe("inference fencing", () => {
   it("T08 old inference generation cannot dispatch or clear current owner", () =>
     harness(
       async (s, p, c, repo) => {
+        predictiveChoice(p, c, repo);
         const deferred = pending<unknown>(),
           run = vi.fn(() => deferred.promise);
         Object.assign(s.env, { AI: { run } });
@@ -201,6 +205,7 @@ describe("provider validation and fallback", () => {
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")
         .mockResolvedValue(new Response("{}", { status: 401 }));
+      predictiveChoice(p, c, repo);
       Object.assign(s.env, { OPENAI_API_KEY: "fake-key" });
       await s.tick(c.now);
       c.now += 11 * MINUTE;
@@ -221,6 +226,7 @@ it("T23 missing usage retains token reservation and stops the next AI attempt wi
   harness(
     async (s, p, c, repo) => {
       const run = vi.fn(async () => ({ response: JSON.stringify(answer) }));
+      predictiveChoice(p, c, repo);
       Object.assign(s.env, { AI: { run } });
       await s.tick(c.now);
       const charged = repo.runtime().daily.reservedTokens;

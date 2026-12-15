@@ -12,6 +12,31 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class ApiTransportTest {
+    @Test fun manualOffAndSetRejectionsKeepTheServerReasonVisibleWithoutRetry() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            val api=ClimateApi({server.url("/").toString()},{"fixture-only"})
+            for (power in listOf(DesiredAcStatePower.off,DesiredAcStatePower.on)) {
+                val message=if(power==DesiredAcStatePower.off) "指示送信中です。少し待ってください。" else "機器の動作確認が完了していません。"
+                val code=if(power==DesiredAcStatePower.off) "command_busy" else "automation_not_allowed"
+                server.enqueue(MockResponse().setResponseCode(409).setBody("""{"code":"$code","messageJa":"$message","retryable":false,"requestId":"request"}"""))
+                val request=CommandRequest("epoch","2026-12-15T00:00:00Z",DesiredAcState(power,CommonSeason.heat,22.0,DesiredAcStateFan.auto))
+                try { sendCommandWithRecovery(api,request,"manual-$power");fail() }
+                catch(e: ApiException) {
+                    val state=ClimateState(connected=true).withFailure(e,true)
+                    assertTrue(state.connected)
+                    assertFalse(state.uncertainMutation)
+                    assertEquals(code,state.errorCode)
+                    assertEquals(message,state.errorMessage)
+                    assertTrue(state.errorMessage!!.length<=120)
+                }
+                assertEquals("POST",server.takeRequest().method)
+            }
+            assertEquals(2,server.requestCount)
+        }
+        val disconnected=ClimateState(connected=true).withFailure(IOException("offline"),true)
+        assertFalse(disconnected.connected);assertTrue(disconnected.uncertainMutation);assertNull(disconnected.errorMessage)
+    }
     @Test fun statusReportsSensorFailureAndClearsItOnRecovery() = runTest {
         MockWebServer().use { server ->
             server.start()

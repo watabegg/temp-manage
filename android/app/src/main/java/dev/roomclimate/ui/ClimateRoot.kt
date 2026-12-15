@@ -119,8 +119,8 @@ fun number(value: Double?): String = value?.let { String.format(Locale.JAPAN,"%.
                 localMessage!=null -> stringResource(localMessage!!)
                 state.authRequired -> stringResource(R.string.onboarding_token_invalid)
                 state.uncertainMutation -> stringResource(R.string.error_outcome_unknown)
+                state.errorCode!=null -> state.errorMessage ?: errorText(state.errorCode)
                 !state.connected && cfg.baseUrl.isNotEmpty() -> stringResource(R.string.strip_offline,localTime(state.updatedAt))
-                state.errorCode!=null -> errorText(state.errorCode)
                 else -> null
             }
             if(banner!=null)Box(Modifier.padding(horizontal=20.dp,vertical=8.dp)){Banner(banner,state.errorCode!=null || state.authRequired) {vm.localMessage.value=null;vm.refresh()}}
