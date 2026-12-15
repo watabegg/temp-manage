@@ -122,7 +122,7 @@ it.each([
   ["sensor_unavailable", { sensorUsable: false }],
   ["sensor_unavailable", { sensor: { ...reading(19), quality: "invalid" } }],
   ["sensor_unavailable", { sensor: reading(19, BASE - 5 * MINUTE - 1) }],
-  ["sensor_unavailable", { sensor: reading(19, BASE + 1) }],
+  ["sensor_unavailable", { sensor: reading(19, BASE + 5001) }],
   ["sensor_unavailable", { sensor: { ...reading(19), fetchedAt: "invalid" } }],
   [
     "capability_unverified",
@@ -863,4 +863,9 @@ it("does not offer learning-mode weakening to AI below target + 1 or on a fallin
         }),
       ),
     ).toEqual(["hold"]);
+});
+
+it("accepts a reading stamped a few ms ahead by the Gateway clock", () => {
+  const i = base({ sensor: reading(22, BASE + 200) });
+  expect(CandidateBuilder(i)[0]!.suppression).toBeUndefined();
 });

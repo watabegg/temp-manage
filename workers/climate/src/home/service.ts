@@ -986,7 +986,7 @@ export class HomeService {
             r.sensorHealthy &&
             sensor.quality !== "invalid" &&
             now - Date.parse(sensor.fetchedAt) <= 5 * MINUTE &&
-            Date.parse(sensor.fetchedAt) <= now
+            Date.parse(sensor.fetchedAt) <= now + 5000
               ? sensor.temperatureC
               : null,
           band: settings.comfortBands[settings.season][

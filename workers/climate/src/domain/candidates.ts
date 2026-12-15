@@ -156,7 +156,8 @@ export function CandidateBuilder(i: CandidateInput): Candidate[] {
     s.quality === "invalid" ||
     !Number.isFinite(fetchedAt) ||
     i.now - fetchedAt > 5 * MINUTE ||
-    fetchedAt > i.now
+    // The Gateway stamps fetchedAt with its own clock; a few ms of skew is not a future reading.
+    fetchedAt > i.now + 5000
   )
     return suppress("sensor_unavailable");
   if (!i.capability.verified) return suppress("capability_unverified");

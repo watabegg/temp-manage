@@ -25,7 +25,7 @@ export function predict(
     .filter(
       (r) =>
         r.quality !== "invalid" &&
-        Date.parse(r.fetchedAt) <= now &&
+        Date.parse(r.fetchedAt) <= now + 5000 &&
         now - Date.parse(r.fetchedAt) <= 30 * MINUTE &&
         (!lastCommandAt || Date.parse(r.fetchedAt) > lastCommandAt),
     )
